@@ -1,11 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
-import 'package:ffmpeg_kit_flutter_new/ffmpeg_session.dart';
-import 'package:ffmpeg_kit_flutter_new/ffprobe_kit.dart';
 import 'package:ffmpeg_kit_flutter_new/return_code.dart';
-import 'package:ffmpeg_kit_flutter_new/statistics.dart';
 import 'package:mime/mime.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -13,6 +9,8 @@ import 'package:uuid/uuid.dart';
 
 import '../../features/editor/models/discover_models.dart';
 import '../../features/editor/models/timeline_models.dart';
+import 'ffmpeg_operation.dart';
+import 'ffmpeg_service.dart';
 
 enum DiscoverTranscodeKind { imageToPng, videoToMp4, audioToM4a }
 
@@ -58,66 +56,31 @@ abstract class DiscoverMediaImportBackend {
 }
 
 class FfmpegDiscoverMediaImportBackend implements DiscoverMediaImportBackend {
-  final Map<String, int> _sessionIds = <String, int>{};
+  final Map<String, FFmpegOperation> _operations = {};
   final Set<String> _cancelledJobs = <String>{};
 
   @override
   Future<DiscoverMediaProbeResult> probe(String path) async {
-    final session = await FFprobeKit.getMediaInformation(path);
-    final information = session.getMediaInformation();
-    if (information == null) {
-      throw StateError('The downloaded media is unreadable or corrupted.');
-    }
-    var width = 0;
-    var height = 0;
-    var frameRate = 0.0;
-    var hasVideo = false;
-    var hasAudio = false;
-    String? videoCodec;
-    String? audioCodec;
-    for (final stream in information.getStreams()) {
-      if (stream.getType() == 'video' && !hasVideo) {
-        hasVideo = true;
-        width = stream.getWidth() ?? 0;
-        height = stream.getHeight() ?? 0;
-        frameRate = _parseFrameRate(
-          stream.getAverageFrameRate() ?? stream.getRealFrameRate(),
-        );
-        videoCodec = stream.getCodec();
-      } else if (stream.getType() == 'audio' && !hasAudio) {
-        hasAudio = true;
-        audioCodec = stream.getCodec();
-      }
-    }
-    final durationSeconds =
-        double.tryParse(information.getDuration() ?? '') ?? 0;
+    final information = await FFmpegService.getMediaInfo(path);
+    final width = information['width'] as int? ?? 0;
+    final height = information['height'] as int? ?? 0;
     return DiscoverMediaProbeResult(
       duration: Duration(
-        milliseconds: (durationSeconds * 1000).round().clamp(0, 1 << 53),
+        milliseconds: (information['durationMs'] as int? ?? 0).clamp(
+          0,
+          1 << 53,
+        ),
       ),
       width: width,
       height: height,
-      frameRate: frameRate,
-      hasVideo: hasVideo,
-      hasAudio: hasAudio,
-      videoCodec: videoCodec,
-      audioCodec: audioCodec,
-      container: information.getFormat(),
-      fileSize:
-          int.tryParse(information.getSize() ?? '') ??
-          await File(path).length(),
+      frameRate: (information['frameRate'] as num? ?? 0).toDouble(),
+      hasVideo: information['hasVideo'] as bool? ?? (width > 0 && height > 0),
+      hasAudio: information['hasAudio'] as bool? ?? false,
+      videoCodec: information['videoCodec'] as String?,
+      audioCodec: information['audioCodec'] as String?,
+      container: information['container'] as String?,
+      fileSize: information['fileSize'] as int? ?? await File(path).length(),
     );
-  }
-
-  static double _parseFrameRate(String? value) {
-    if (value == null || value.isEmpty) return 0;
-    final parts = value.split('/');
-    if (parts.length == 2) {
-      final numerator = double.tryParse(parts[0]) ?? 0;
-      final denominator = double.tryParse(parts[1]) ?? 0;
-      return denominator == 0 ? 0 : numerator / denominator;
-    }
-    return double.tryParse(value) ?? 0;
   }
 
   @override
@@ -129,7 +92,6 @@ class FfmpegDiscoverMediaImportBackend implements DiscoverMediaImportBackend {
     required Duration sourceDuration,
     void Function(double progress)? onProgress,
   }) async {
-    final completer = Completer<void>();
     final arguments = switch (kind) {
       DiscoverTranscodeKind.imageToPng => <String>[
         '-y',
@@ -187,60 +149,37 @@ class FfmpegDiscoverMediaImportBackend implements DiscoverMediaImportBackend {
       ],
     };
 
+    final operation = FFmpegOperation();
+    _operations[jobId] = operation;
     try {
-      final session = await FFmpegKit.executeWithArgumentsAsync(
-        arguments,
-        (completedSession) {
-          unawaited(_completeSession(completedSession, completer));
-        },
-        null,
-        (Statistics statistics) {
-          if (sourceDuration <= Duration.zero) return;
-          onProgress?.call(
-            (statistics.getTime() / sourceDuration.inMilliseconds)
-                .clamp(0.0, 0.99)
-                .toDouble(),
-          );
-        },
-      );
-      final sessionId = session.getSessionId();
-      if (sessionId != null) _sessionIds[jobId] = sessionId;
-      if (_cancelledJobs.contains(jobId) && sessionId != null) {
-        await FFmpegKit.cancel(sessionId);
+      if (_cancelledJobs.contains(jobId)) {
+        throw const DiscoverMediaImportCancelledException();
       }
-      await completer.future;
-      onProgress?.call(1);
-    } finally {
-      _sessionIds.remove(jobId);
-      _cancelledJobs.remove(jobId);
-    }
-  }
-
-  Future<void> _completeSession(
-    FFmpegSession session,
-    Completer<void> completer,
-  ) async {
-    if (completer.isCompleted) return;
-    try {
+      final session = await operation.execute(
+        arguments,
+        expectedDuration: sourceDuration,
+        onProgress: onProgress == null
+            ? null
+            : (progress) => onProgress(progress.clamp(0.0, 0.99)),
+      );
       final returnCode = await session.getReturnCode();
-      if (ReturnCode.isSuccess(returnCode)) {
-        completer.complete();
-      } else if (ReturnCode.isCancel(returnCode)) {
-        completer.completeError(const DiscoverMediaImportCancelledException());
-      } else {
-        final output = await session.getOutput();
-        completer.completeError(
-          StateError(
-            output == null || output.trim().isEmpty
-                ? 'FFmpeg could not normalize the downloaded media.'
-                : 'FFmpeg could not normalize the media: ${_tail(output)}',
-          ),
+      if (operation.isCancelled || ReturnCode.isCancel(returnCode)) {
+        throw const DiscoverMediaImportCancelledException();
+      }
+      if (!ReturnCode.isSuccess(returnCode)) {
+        final output = await session.getAllLogsAsString();
+        throw StateError(
+          output == null || output.trim().isEmpty
+              ? 'FFmpeg could not normalize the downloaded media.'
+              : 'FFmpeg could not normalize the media: ${_tail(output)}',
         );
       }
-    } catch (error, stackTrace) {
-      if (!completer.isCompleted) {
-        completer.completeError(error, stackTrace);
-      }
+      onProgress?.call(1);
+    } on FFmpegOperationCancelled {
+      throw const DiscoverMediaImportCancelledException();
+    } finally {
+      if (_operations[jobId] == operation) _operations.remove(jobId);
+      _cancelledJobs.remove(jobId);
     }
   }
 
@@ -254,8 +193,7 @@ class FfmpegDiscoverMediaImportBackend implements DiscoverMediaImportBackend {
   @override
   Future<void> cancel(String jobId) async {
     _cancelledJobs.add(jobId);
-    final sessionId = _sessionIds[jobId];
-    if (sessionId != null) await FFmpegKit.cancel(sessionId);
+    await _operations[jobId]?.cancel();
   }
 }
 

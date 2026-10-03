@@ -3,13 +3,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
-import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new/return_code.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../../features/editor/models/timeline_models.dart';
 import 'timeline_media_cache_pruner.dart';
+import 'ffmpeg_operation.dart';
 
 typedef ProxyMediaGenerator =
     Future<bool> Function({
@@ -317,7 +317,7 @@ class TimelineProxyMediaService {
         "scale='if(gte(iw,ih),min(iw,$maximumDimension),-2)':"
         "'if(gte(iw,ih),-2,min(ih,$maximumDimension))',"
         'fps=$maximumFrameRate';
-    final session = await FFmpegKit.executeWithArguments([
+    final session = await FFmpegOperation().execute([
       '-y',
       '-i',
       sourcePath,

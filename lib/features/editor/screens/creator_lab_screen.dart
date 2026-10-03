@@ -1575,69 +1575,73 @@ class _ToolGroupSection extends StatelessWidget {
         border: Border.all(color: kBorder),
       ),
       clipBehavior: Clip.antiAlias,
-      child: ExpansionTile(
-        key: PageStorageKey<String>('creator_lab_group_${group.name}'),
-        initiallyExpanded: initiallyExpanded,
-        maintainState: true,
-        tilePadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 4),
-        childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-        leading: Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-            color: kAccent.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(11),
+      child: Material(
+        type: MaterialType.transparency,
+        textStyle: DefaultTextStyle.of(context).style,
+        child: ExpansionTile(
+          key: PageStorageKey<String>('creator_lab_group_${group.name}'),
+          initiallyExpanded: initiallyExpanded,
+          maintainState: true,
+          tilePadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 4),
+          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          leading: Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: kAccent.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: Icon(group.icon, color: kAccent, size: 20),
           ),
-          child: Icon(group.icon, color: kAccent, size: 20),
-        ),
-        title: Text(
-          group.title,
-          style: const TextStyle(
-            color: kTextPrimary,
-            fontSize: 14,
-            fontWeight: FontWeight.w900,
+          title: Text(
+            group.title,
+            style: const TextStyle(
+              color: kTextPrimary,
+              fontSize: 14,
+              fontWeight: FontWeight.w900,
+            ),
           ),
-        ),
-        subtitle: Text(
-          '${group.description} • ${features.length} tool'
-          '${features.length == 1 ? '' : 's'}',
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            color: kTextSecondary,
-            fontSize: 10.5,
-            height: 1.35,
+          subtitle: Text(
+            '${group.description} • ${features.length} tool'
+            '${features.length == 1 ? '' : 's'}',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: kTextSecondary,
+              fontSize: 10.5,
+              height: 1.35,
+            ),
           ),
-        ),
-        children: [
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final columns = constraints.maxWidth >= 1000
-                  ? 3
-                  : constraints.maxWidth >= 620
-                  ? 2
-                  : 1;
-              const spacing = 10.0;
-              final itemWidth =
-                  (constraints.maxWidth - spacing * (columns - 1)) / columns;
-              return Wrap(
-                spacing: spacing,
-                runSpacing: spacing,
-                children: [
-                  for (final feature in features)
-                    SizedBox(
-                      width: itemWidth,
-                      height: 178,
-                      child: _FeatureCard(
-                        feature: feature,
-                        captionsAvailable: captionsAvailable,
+          children: [
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final columns = constraints.maxWidth >= 1000
+                    ? 3
+                    : constraints.maxWidth >= 620
+                    ? 2
+                    : 1;
+                const spacing = 10.0;
+                final itemWidth =
+                    (constraints.maxWidth - spacing * (columns - 1)) / columns;
+                return Wrap(
+                  spacing: spacing,
+                  runSpacing: spacing,
+                  children: [
+                    for (final feature in features)
+                      SizedBox(
+                        width: itemWidth,
+                        height: 178,
+                        child: _FeatureCard(
+                          feature: feature,
+                          captionsAvailable: captionsAvailable,
+                        ),
                       ),
-                    ),
-                ],
-              );
-            },
-          ),
-        ],
+                  ],
+                );
+              },
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -126,17 +126,23 @@ lavfi.rect.score=0.045000
   });
 
   test(
-    'tracking filter follows a moving target and emits real samples',
+    'tracking filter follows a moving target through punctuation paths',
     () async {
       if (!await _commandExists('ffmpeg')) {
         markTestSkipped('Desktop FFmpeg is not installed.');
         return;
       }
-      final directory = await Directory.systemTemp.createTemp(
+      final root = await Directory.systemTemp.createTemp(
         'captioncraft_tracking_',
       );
+      final directory = await Directory(
+        path.join(
+          root.path,
+          "O'Brien, [object]; support${Platform.isWindows ? '' : r'\literal'}",
+        ),
+      ).create();
       addTearDown(() async {
-        if (await directory.exists()) await directory.delete(recursive: true);
+        if (await root.exists()) await root.delete(recursive: true);
       });
       final sourcePath = path.join(directory.path, 'moving.mp4');
       final objectPath = path.join(directory.path, 'object.png');
@@ -214,46 +220,42 @@ lavfi.rect.score=0.045000
     timeout: const Timeout(Duration(minutes: 2)),
   );
 
-  test(
-    'waveform, parade, vectorscope, and histogram graphs execute',
-    () async {
-      if (!await _commandExists('ffmpeg')) {
-        markTestSkipped('Desktop FFmpeg is not installed.');
-        return;
+  test('waveform, parade, vectorscope, and histogram graphs execute', () async {
+    if (!await _commandExists('ffmpeg')) {
+      markTestSkipped('Desktop FFmpeg is not installed.');
+      return;
+    }
+    const adjustments = ClipColorAdjustments(exposure: 0.2, saturation: 1.1);
+    final failures = <String>[];
+    for (final type in EditorVideoScopeType.values) {
+      final graph = VideoScopeService.buildFilterGraphForTesting(
+        adjustments: adjustments,
+        type: type,
+      );
+      final result = await Process.run('ffmpeg', [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'testsrc2=size=320x180:rate=12:duration=0.2',
+        '-filter_complex',
+        graph,
+        '-map',
+        '[scopeout]',
+        '-frames:v',
+        '1',
+        '-f',
+        'null',
+        '-',
+      ]);
+      if (result.exitCode != 0) {
+        failures.add('${type.name}: ${result.stderr}');
       }
-      const adjustments = ClipColorAdjustments(exposure: 0.2, saturation: 1.1);
-      final failures = <String>[];
-      for (final type in EditorVideoScopeType.values) {
-        final graph = VideoScopeService.buildFilterGraphForTesting(
-          adjustments: adjustments,
-          type: type,
-        );
-        final result = await Process.run('ffmpeg', [
-          '-hide_banner',
-          '-loglevel',
-          'error',
-          '-f',
-          'lavfi',
-          '-i',
-          'testsrc2=size=320x180:rate=12:duration=0.2',
-          '-filter_complex',
-          graph,
-          '-map',
-          '[scopeout]',
-          '-frames:v',
-          '1',
-          '-f',
-          'null',
-          '-',
-        ]);
-        if (result.exitCode != 0) {
-          failures.add('${type.name}: ${result.stderr}');
-        }
-      }
-      expect(failures, isEmpty, reason: failures.join('\n'));
-    },
-    timeout: const Timeout(Duration(minutes: 2)),
-  );
+    }
+    expect(failures, isEmpty, reason: failures.join('\n'));
+  }, timeout: const Timeout(Duration(minutes: 2)));
 }
 
 Future<bool> _commandExists(String command) async {

@@ -782,17 +782,21 @@ class _DesktopInspectorPanelState extends State<DesktopInspectorPanel> {
       ),
       child: Theme(
         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
-          initiallyExpanded: initiallyExpanded,
-          tilePadding: const EdgeInsets.symmetric(horizontal: 10),
-          childrenPadding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-          visualDensity: const VisualDensity(vertical: -3),
-          leading: Icon(icon, size: 17, color: kTextSecondary),
-          title: Text(
-            title,
-            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+        child: Material(
+          type: MaterialType.transparency,
+          textStyle: DefaultTextStyle.of(context).style,
+          child: ExpansionTile(
+            initiallyExpanded: initiallyExpanded,
+            tilePadding: const EdgeInsets.symmetric(horizontal: 10),
+            childrenPadding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+            visualDensity: const VisualDensity(vertical: -3),
+            leading: Icon(icon, size: 17, color: kTextSecondary),
+            title: Text(
+              title,
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+            ),
+            children: children,
           ),
-          children: children,
         ),
       ),
     );

@@ -20,6 +20,129 @@ void main() {
     );
   });
 
+  test('unchanged canonical subtitle merge retains timeline identity', () {
+    final cue = SubtitleEntry(
+      id: 'caption',
+      startTime: const Duration(seconds: 1),
+      endTime: const Duration(seconds: 2),
+      text: 'Caption',
+      confidenceScore: 0.4,
+      words: const [
+        WordTiming(
+          word: 'Caption',
+          startTime: Duration(seconds: 1),
+          endTime: Duration(seconds: 2),
+        ),
+      ],
+    );
+    const style = SubtitleStyleModel();
+    final timeline = const EditorTimeline().syncLegacySubtitles(
+      subtitles: [cue],
+      globalStyle: style,
+      videoPath: '/media/video.mp4',
+      durationMs: 5000,
+    );
+    final unchanged = timeline.mergeSubtitleEntries(
+      subtitles: [cue],
+      globalStyle: style,
+    );
+    expect(unchanged, same(timeline));
+    final changed = timeline.mergeSubtitleEntries(
+      subtitles: [cue.copyWith(text: 'Edited')],
+      globalStyle: style,
+    );
+    expect(changed, isNot(same(timeline)));
+    expect(changed.subtitleEntries.single.text, 'Edited');
+  });
+
+  test('subtitle merge still repairs noncanonical current-schema lanes', () {
+    final cue = SubtitleEntry(
+      id: 'caption',
+      startTime: Duration.zero,
+      endTime: const Duration(seconds: 1),
+      text: 'Caption',
+    );
+    final timeline = EditorTimeline(
+      tracks: [
+        TimelineTrack(
+          id: 'captions',
+          name: 'Captions',
+          type: TimelineTrackType.subtitle,
+          section: TimelineTrackSection.textSubtitle,
+          clips: [TimelineClip.fromSubtitleEntry(cue, trackId: 'wrong-track')],
+        ),
+      ],
+    );
+    final repaired = timeline.mergeSubtitleEntries(
+      subtitles: [cue],
+      globalStyle: const SubtitleStyleModel(),
+    );
+    expect(repaired, isNot(same(timeline)));
+    expect(repaired.tracks.single.clips.single.trackId, 'captions');
+  });
+
+  test(
+    'asset lookup follows replaced asset lists and keeps first duplicate',
+    () {
+      final first = EditorAssetReference(
+        id: 'asset',
+        type: EditorAssetType.video,
+        label: 'First',
+        sourcePath: '/first.mp4',
+      );
+      final duplicate = EditorAssetReference(
+        id: 'asset',
+        type: EditorAssetType.video,
+        label: 'Duplicate',
+        sourcePath: '/duplicate.mp4',
+      );
+      final clip = TimelineClip(
+        trackId: 'base',
+        type: TimelineTrackType.video,
+        label: 'Video',
+        assetId: 'asset',
+        startTime: Duration.zero,
+        endTime: const Duration(seconds: 1),
+      );
+      final timeline = EditorTimeline(assets: [first, duplicate]);
+      expect(timeline.assetForClip(clip), same(first));
+      expect(
+        timeline
+            .copyWith(canvasSettings: const CanvasSettings(showGrid: true))
+            .assetForClip(clip),
+        same(first),
+      );
+      expect(
+        timeline.copyWith(assets: [duplicate]).assetForClip(clip),
+        same(duplicate),
+      );
+    },
+  );
+
+  test('overlap detection handles sorted and unsorted adjacent clip lists', () {
+    TimelineClip clip(String id, int start, int end) => TimelineClip(
+      id: id,
+      trackId: 'base',
+      type: TimelineTrackType.video,
+      label: id,
+      startTime: Duration(seconds: start),
+      endTime: Duration(seconds: end),
+    );
+    final first = clip('first', 0, 2);
+    final next = clip('next', 2, 4);
+    final overlap = clip('overlap', 1, 3);
+    TimelineTrack track(List<TimelineClip> clips) => TimelineTrack(
+      id: 'base',
+      name: 'Base layer',
+      type: TimelineTrackType.video,
+      clips: clips,
+    );
+    expect(track([first, next]).hasOverlappingClips, isFalse);
+    expect(track([next, first]).hasOverlappingClips, isFalse);
+    expect(track([first, overlap, next]).hasOverlappingClips, isTrue);
+    expect(track([next, overlap, first]).hasOverlappingClips, isTrue);
+  });
+
   group('typed track compatibility', () {
     final visualTrack = TimelineTrack(
       id: 'visual',

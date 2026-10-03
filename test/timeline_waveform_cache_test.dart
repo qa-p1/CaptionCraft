@@ -4,6 +4,78 @@ import 'package:caption_craft/core/utils/timeline_waveform_cache.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('native waveform maps the selected audio stream into a PNG', () async {
+    try {
+      final available = await Process.run('ffmpeg', ['-version']);
+      if (available.exitCode != 0) {
+        markTestSkipped('FFmpeg is unavailable.');
+        return;
+      }
+    } on ProcessException {
+      markTestSkipped('FFmpeg is unavailable.');
+      return;
+    }
+    final directory = await Directory.systemTemp.createTemp('waveform_native_');
+    addTearDown(() => directory.delete(recursive: true));
+    final source = '${directory.path}/streams.mka';
+    final created = await Process.run('ffmpeg', [
+      '-v',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'anullsrc=r=44100:cl=mono:d=1',
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=frequency=440:sample_rate=44100:duration=1',
+      '-map',
+      '0:a',
+      '-map',
+      '1:a',
+      '-c:a',
+      'pcm_s16le',
+      source,
+    ]);
+    expect(created.exitCode, 0, reason: '${created.stderr}');
+    final images = <List<int>>[];
+    for (final stream in [0, 1]) {
+      final output = '${directory.path}/wave$stream.png';
+      final rendered = await Process.run('ffmpeg', [
+        '-v',
+        'error',
+        ...TimelineWaveformCache.buildArguments(
+          sourcePath: source,
+          outputPath: output,
+          sourceStart: Duration.zero,
+          sourceDuration: const Duration(seconds: 1),
+          audioStreamIndex: stream,
+          width: 320,
+          height: 80,
+        ),
+      ]);
+      expect(rendered.exitCode, 0, reason: '${rendered.stderr}');
+      final decoded = await Process.run('ffmpeg', [
+        '-v',
+        'error',
+        '-i',
+        output,
+        '-f',
+        'rawvideo',
+        '-pix_fmt',
+        'rgba',
+        '-',
+      ], stdoutEncoding: null);
+      expect(decoded.exitCode, 0, reason: '${decoded.stderr}');
+      final pixels = decoded.stdout as List<int>;
+      expect(pixels, hasLength(320 * 80 * 4));
+      images.add(pixels);
+    }
+    // Silent and audible source streams must produce different amplitudes.
+    expect(images[0], isNot(images[1]));
+  });
+
   test(
     'cache identity includes source version, window, stream and density',
     () {

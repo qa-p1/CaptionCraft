@@ -98,7 +98,9 @@ claim feature parity with professional desktop editors.
 ## Build from source
 
 Use **Flutter 3.41.2**, the committed lockfile, and your platform's native toolchain:
-Android SDK/JDK, macOS/Xcode for iOS, or Visual Studio C++ desktop tools for Windows.
+Android SDK/JDK, macOS/Xcode for iOS, Visual Studio C++ desktop tools for Windows,
+or the Flutter Linux GTK toolchain. Linux also requires `libmpv`, `ffmpeg` and
+`ffprobe`; see [Linux media runtime](docs/media-runtime.md#linux-desktop-media-runtime).
 
 ```sh
 git clone https://github.com/qa-p1/CaptionCraft.git
@@ -112,6 +114,7 @@ flutter analyze
 flutter test
 flutter build apk --release --split-per-abi
 flutter build windows --release
+flutter build linux --release
 # On macOS:
 flutter build ios --release --no-codesign
 ```
@@ -131,6 +134,7 @@ deploy its owner-scoped Firestore rules. Never commit signing material or API ke
 - [Effects, color and audio](docs/editor_effects_audio_status.md)
 - [Asset-pack publishing](docs/asset-pack-deployment.md), [LUTs](docs/lut-pack.md), [sound effects](docs/sfx-library.md)
 - [Historical release-readiness audit](docs/release-readiness-2026-08-31.md)
+- [Audit findings and remediation](<Audit report/REMEDIATION.md>)
 
 For bug reports, include app version, OS/device, reproduction steps and sanitized
 logs. Never post API keys, recovery codes, signing files, or private media.

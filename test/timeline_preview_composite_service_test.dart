@@ -203,6 +203,43 @@ void main() {
     );
   });
 
+  test('chroma key alone uses the export RGB-distance key at low density', () {
+    final plain = overlappingVideos(1);
+    final track = plain.tracks.single;
+    final keyed = plain.copyWith(
+      tracks: [
+        track.copyWith(
+          clips: [
+            track.clips.single.copyWith(
+              chromaKeyEnabled: true,
+              chromaKeyColor: const Color(0xFFC80000),
+              chromaKeySimilarity: 0.1,
+            ),
+          ],
+        ),
+      ],
+    );
+    final plan = buildPlan(keyed);
+    expect(plan.maximumConcurrentDecoders, 1);
+    final arguments = TimelineExportService.buildFfmpegArguments(
+      timeline: keyed,
+      inputs: plan.inputs,
+      settings: const ExportSettings(includeAudio: false),
+      canvasSize: plan.canvasSize,
+      timelineDuration: plan.timelineDuration,
+      assPath: null,
+      outputPath: '/fixtures/keyed-preview.mp4',
+    );
+    expect(
+      arguments[arguments.indexOf('-filter_complex') + 1],
+      contains('colorkey=0xc80000:0.1:0.08'),
+    );
+    expect(
+      TimelinePreviewCompositeService.requiresRenderedEffectPreview(plain),
+      isFalse,
+    );
+  });
+
   test('standard color controls request an export-parity preview proxy', () {
     final plain = overlappingVideos(1);
     final track = plain.tracks.single;

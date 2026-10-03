@@ -229,7 +229,17 @@ class EditorNotifier extends StateNotifier<EditorState> {
     state = state.copyWith(waveformPath: path);
   }
 
-  void setTimeline(EditorTimeline timeline, {bool recordHistory = true}) {
+  void setTimeline(
+    EditorTimeline timeline, {
+    bool recordHistory = true,
+    bool gestureUpdate = false,
+  }) {
+    // External edits commit the current gesture before publishing their own
+    // state. A pointer session may only publish while it still owns the edit.
+    if (gestureUpdate && !_isTimelineGestureEditing) return;
+    if (!gestureUpdate && _isTimelineGestureEditing) {
+      endTimelineGestureEdit();
+    }
     final normalizedTimeline = timeline.withoutTrackOverlaps();
     if (identical(state.timeline, normalizedTimeline)) return;
     if (_isTimelineGestureEditing) {
@@ -517,6 +527,7 @@ class EditorNotifier extends StateNotifier<EditorState> {
         workspaceSettings: mapper(state.timeline.workspaceSettings),
       ),
       recordHistory: recordHistory,
+      gestureUpdate: _isTimelineGestureEditing,
     );
   }
 
@@ -543,6 +554,7 @@ class EditorNotifier extends StateNotifier<EditorState> {
     setTimeline(
       state.timeline.copyWith(tracks: tracks),
       recordHistory: recordHistory,
+      gestureUpdate: _isTimelineGestureEditing,
     );
     return true;
   }
@@ -564,6 +576,7 @@ class EditorNotifier extends StateNotifier<EditorState> {
             .toList(),
       ),
       recordHistory: recordHistory,
+      gestureUpdate: _isTimelineGestureEditing,
     );
     return true;
   }
@@ -630,6 +643,7 @@ class EditorNotifier extends StateNotifier<EditorState> {
         setTimeline(
           state.timeline.copyWith(projectEffectStack: updated),
           recordHistory: recordHistory,
+          gestureUpdate: _isTimelineGestureEditing,
         );
         return true;
       case EditorEffectScope.clip:
@@ -682,6 +696,7 @@ class EditorNotifier extends StateNotifier<EditorState> {
         setTimeline(
           state.timeline.copyWith(effectContainers: containers),
           recordHistory: recordHistory,
+          gestureUpdate: _isTimelineGestureEditing,
         );
         return true;
     }
@@ -1248,6 +1263,7 @@ class EditorNotifier extends StateNotifier<EditorState> {
             .toList(),
       ),
       recordHistory: recordHistory,
+      gestureUpdate: _isTimelineGestureEditing,
     );
     return true;
   }
@@ -1913,6 +1929,7 @@ class EditorNotifier extends StateNotifier<EditorState> {
   }
 
   void _pushUndoSnapshot() {
+    endTimelineGestureEdit();
     final sequence = _historyClock.recordAction();
     _undoStack.add(
       _captureSnapshot(sequence: sequence, branch: _historyClock.branch),
@@ -2007,6 +2024,7 @@ class EditorNotifier extends StateNotifier<EditorState> {
             globalStyle: subtitles.globalStyle,
           );
     if (!matchesTimeline) {
+      endTimelineGestureEdit();
       nextTimeline = nextTimeline.withoutTrackOverlaps();
       final repairedEntries = nextTimeline.subtitleEntries;
       final repairedById = {

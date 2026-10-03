@@ -1,13 +1,12 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
-import 'package:ffmpeg_kit_flutter_new/ffmpeg_session.dart';
 import 'package:ffmpeg_kit_flutter_new/return_code.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 import '../../features/editor/models/discover_models.dart';
 import 'yt_dlp_bridge.dart';
+import 'ffmpeg_operation.dart';
 
 typedef YoutubeProgressCallback =
     void Function(int receivedBytes, int? totalBytes);
@@ -62,7 +61,7 @@ abstract class YoutubeMuxRunner {
 }
 
 class FfmpegYoutubeMuxRunner implements YoutubeMuxRunner {
-  final Map<String, int> _sessionIds = <String, int>{};
+  final Map<String, FFmpegOperation> _operations = {};
   final Set<String> _cancelledJobs = <String>{};
 
   @override
@@ -73,7 +72,6 @@ class FfmpegYoutubeMuxRunner implements YoutubeMuxRunner {
     required String outputPath,
     required String container,
   }) async {
-    final completer = Completer<void>();
     final normalizedContainer = container == 'webm' ? 'webm' : 'mp4';
     final arguments = <String>[
       '-y',
@@ -94,56 +92,40 @@ class FfmpegYoutubeMuxRunner implements YoutubeMuxRunner {
       outputPath,
     ];
 
+    final operation = FFmpegOperation();
+    _operations[jobId] = operation;
     try {
-      final session = await FFmpegKit.executeWithArgumentsAsync(arguments, (
-        completedSession,
-      ) {
-        unawaited(_completeSession(completedSession, completer));
-      });
-      final sessionId = session.getSessionId();
-      if (sessionId != null) _sessionIds[jobId] = sessionId;
-      if (_cancelledJobs.contains(jobId) && sessionId != null) {
-        await FFmpegKit.cancel(sessionId);
+      if (_cancelledJobs.contains(jobId)) {
+        throw const YoutubeDownloadCancelledException();
       }
-      try {
-        await completer.future.timeout(const Duration(minutes: 2));
-      } on TimeoutException {
-        if (sessionId != null) await FFmpegKit.cancel(sessionId);
-        rethrow;
-      }
-    } finally {
-      _sessionIds.remove(jobId);
-      _cancelledJobs.remove(jobId);
-    }
-  }
-
-  Future<void> _completeSession(
-    FFmpegSession session,
-    Completer<void> completer,
-  ) async {
-    if (completer.isCompleted) return;
-    try {
+      final session = await operation
+          .execute(arguments)
+          .timeout(
+            const Duration(minutes: 2),
+            onTimeout: () async {
+              await operation.cancel();
+              throw TimeoutException(
+                'Combining the selected streams timed out.',
+              );
+            },
+          );
       final returnCode = await session.getReturnCode();
-      if (ReturnCode.isSuccess(returnCode)) {
-        completer.complete();
-        return;
+      if (operation.isCancelled || ReturnCode.isCancel(returnCode)) {
+        throw const YoutubeDownloadCancelledException();
       }
-      if (ReturnCode.isCancel(returnCode)) {
-        completer.completeError(const YoutubeDownloadCancelledException());
-        return;
-      }
-      final output = await session.getOutput();
-      completer.completeError(
-        StateError(
+      if (!ReturnCode.isSuccess(returnCode)) {
+        final output = await session.getAllLogsAsString();
+        throw StateError(
           output == null || output.trim().isEmpty
               ? 'FFmpeg could not combine the selected video and audio streams.'
               : 'FFmpeg could not combine the selected streams: ${_tail(output)}',
-        ),
-      );
-    } catch (error, stackTrace) {
-      if (!completer.isCompleted) {
-        completer.completeError(error, stackTrace);
+        );
       }
+    } on FFmpegOperationCancelled {
+      throw const YoutubeDownloadCancelledException();
+    } finally {
+      if (_operations[jobId] == operation) _operations.remove(jobId);
+      _cancelledJobs.remove(jobId);
     }
   }
 
@@ -156,8 +138,7 @@ class FfmpegYoutubeMuxRunner implements YoutubeMuxRunner {
   @override
   Future<void> cancel(String jobId) async {
     _cancelledJobs.add(jobId);
-    final sessionId = _sessionIds[jobId];
-    if (sessionId != null) await FFmpegKit.cancel(sessionId);
+    await _operations[jobId]?.cancel();
   }
 }
 

@@ -1,6 +1,7 @@
 import 'package:caption_craft/features/auth/providers/auth_provider.dart';
 import 'package:caption_craft/features/editor/models/subtitle_entry.dart';
 import 'package:caption_craft/features/editor/models/timeline_models.dart';
+import 'package:caption_craft/features/editor/models/word_timing.dart';
 import 'package:caption_craft/features/editor/providers/editor_provider.dart';
 import 'package:caption_craft/features/editor/providers/subtitle_provider.dart';
 import 'package:caption_craft/features/editor/services/timeline_editor_controller.dart';
@@ -68,10 +69,7 @@ void main() {
     );
     addTearDown(controller.dispose);
 
-    expect(
-      controller.canExecute(TimelineEditorCommand.delete),
-      isFalse,
-    );
+    expect(controller.canExecute(TimelineEditorCommand.delete), isFalse);
     expect(controller.deleteSelection(), isFalse);
     expect(
       container
@@ -84,78 +82,81 @@ void main() {
     );
   });
 
-  test('subtitle paste allocates fresh ids and delete removes both mirrors', () {
-    final cue = SubtitleEntry(
-      id: 'cue-original',
-      startTime: const Duration(seconds: 2),
-      endTime: const Duration(seconds: 3),
-      text: 'Hello',
-    );
-    final subtitleTrack = TimelineTrack(
-      id: 'subtitles',
-      name: 'Subtitles',
-      type: TimelineTrackType.subtitle,
-      section: TimelineTrackSection.textSubtitle,
-    );
-    final container = ProviderContainer(
-      overrides: [currentUserProvider.overrideWithValue(null)],
-    );
-    addTearDown(container.dispose);
-    final editor = container.read(editorProvider.notifier);
-    final subtitles = container.read(subtitleProvider.notifier);
-    subtitles.loadSubtitles([cue]);
-    editor.loadProject(
-      videoPath: 'missing.mp4',
-      projectId: 'subtitle-paste',
-      projectName: 'Subtitle paste',
-      timeline: EditorTimeline(tracks: [subtitleTrack]),
-    );
-    var playhead = const Duration(seconds: 10);
-    final controller = TimelineEditorController(
-      editor: editor,
-      subtitles: subtitles,
-      playheadPosition: () => playhead,
-    );
-    addTearDown(controller.dispose);
+  test(
+    'subtitle paste allocates fresh ids and delete removes both mirrors',
+    () {
+      final cue = SubtitleEntry(
+        id: 'cue-original',
+        startTime: const Duration(seconds: 2),
+        endTime: const Duration(seconds: 3),
+        text: 'Hello',
+      );
+      final subtitleTrack = TimelineTrack(
+        id: 'subtitles',
+        name: 'Subtitles',
+        type: TimelineTrackType.subtitle,
+        section: TimelineTrackSection.textSubtitle,
+      );
+      final container = ProviderContainer(
+        overrides: [currentUserProvider.overrideWithValue(null)],
+      );
+      addTearDown(container.dispose);
+      final editor = container.read(editorProvider.notifier);
+      final subtitles = container.read(subtitleProvider.notifier);
+      subtitles.loadSubtitles([cue]);
+      editor.loadProject(
+        videoPath: 'missing.mp4',
+        projectId: 'subtitle-paste',
+        projectName: 'Subtitle paste',
+        timeline: EditorTimeline(tracks: [subtitleTrack]),
+      );
+      var playhead = const Duration(seconds: 10);
+      final controller = TimelineEditorController(
+        editor: editor,
+        subtitles: subtitles,
+        playheadPosition: () => playhead,
+      );
+      addTearDown(controller.dispose);
 
-    subtitles.selectEntry(cue.id);
-    expect(controller.copySelection(), isTrue);
-    expect(controller.pasteAtPlayhead(), isTrue);
+      subtitles.selectEntry(cue.id);
+      expect(controller.copySelection(), isTrue);
+      expect(controller.pasteAtPlayhead(), isTrue);
 
-    final entries = container.read(subtitleProvider).entries;
-    expect(entries, hasLength(2));
-    final pasted = entries.singleWhere((entry) => entry.id != cue.id);
-    expect(pasted.id, isNot(cue.id));
-    expect(pasted.startTime, const Duration(seconds: 10));
-    expect(pasted.endTime, const Duration(seconds: 11));
-    final pastedClip = container
-        .read(editorProvider)
-        .timeline
-        .tracks
-        .single
-        .clips
-        .singleWhere((clip) => clip.id == pasted.id);
-    expect(pastedClip.id, pasted.id);
-
-    editor.clearClipSelection();
-    subtitles.selectEntry(pasted.id);
-    expect(controller.deleteSelection(), isTrue);
-    expect(
-      container.read(subtitleProvider).entries.map((entry) => entry.id),
-      [cue.id],
-    );
-    expect(
-      container
+      final entries = container.read(subtitleProvider).entries;
+      expect(entries, hasLength(2));
+      final pasted = entries.singleWhere((entry) => entry.id != cue.id);
+      expect(pasted.id, isNot(cue.id));
+      expect(pasted.startTime, const Duration(seconds: 10));
+      expect(pasted.endTime, const Duration(seconds: 11));
+      final pastedClip = container
           .read(editorProvider)
           .timeline
           .tracks
           .single
           .clips
-          .map((clip) => clip.id),
-      [cue.id],
-    );
-    playhead = Duration.zero;
-  });
+          .singleWhere((clip) => clip.id == pasted.id);
+      expect(pastedClip.id, pasted.id);
+
+      editor.clearClipSelection();
+      subtitles.selectEntry(pasted.id);
+      expect(controller.deleteSelection(), isTrue);
+      expect(
+        container.read(subtitleProvider).entries.map((entry) => entry.id),
+        [cue.id],
+      );
+      expect(
+        container
+            .read(editorProvider)
+            .timeline
+            .tracks
+            .single
+            .clips
+            .map((clip) => clip.id),
+        [cue.id],
+      );
+      playhead = Duration.zero;
+    },
+  );
 
   test('pasted linked companions point at cloned relationship ids', () {
     final video = TimelineClip(
@@ -237,6 +238,156 @@ void main() {
     expect(clonedAudio.linkedClipId, isNot(video.id));
     playhead = Duration.zero;
   });
+
+  for (final destination in [0, 10]) {
+    test('subtitle-only clipboard shifts words to $destination seconds', () {
+      final cue = SubtitleEntry(
+        id: 'cue',
+        startTime: const Duration(seconds: 4),
+        endTime: const Duration(seconds: 6),
+        text: 'Timed',
+        confidenceScore: 0.4,
+        words: const [
+          WordTiming(
+            word: 'Timed',
+            startTime: Duration(milliseconds: 4250),
+            endTime: Duration(milliseconds: 5750),
+          ),
+        ],
+      );
+      final container = ProviderContainer(
+        overrides: [currentUserProvider.overrideWithValue(null)],
+      );
+      addTearDown(container.dispose);
+      final editor = container.read(editorProvider.notifier);
+      final subtitles = container.read(subtitleProvider.notifier);
+      subtitles.loadSubtitles([cue]);
+      editor.loadProject(
+        videoPath: 'missing.mp4',
+        projectId: 'subtitle-words',
+        projectName: 'Caption',
+        timeline: EditorTimeline(
+          tracks: [
+            TimelineTrack(
+              id: 'captions',
+              name: 'Captions',
+              type: TimelineTrackType.subtitle,
+              section: TimelineTrackSection.textSubtitle,
+              clips: [TimelineClip.fromSubtitleEntry(cue, trackId: 'captions')],
+            ),
+          ],
+        ),
+      );
+      subtitles.selectEntry(cue.id);
+      editor.clearClipSelection();
+      final controller = TimelineEditorController(
+        editor: editor,
+        subtitles: subtitles,
+        playheadPosition: () => Duration(seconds: destination),
+      );
+      addTearDown(controller.dispose);
+      expect(controller.copySelection(), isTrue);
+      expect(controller.pasteAtPlayhead(), isTrue);
+      final copy = container
+          .read(subtitleProvider)
+          .entries
+          .singleWhere((entry) => entry.id != cue.id);
+      expect(copy.startTime, Duration(seconds: destination));
+      expect(
+        copy.words!.single.startTime,
+        Duration(milliseconds: destination * 1000 + 250),
+      );
+      expect(
+        copy.words!.single.endTime,
+        Duration(milliseconds: destination * 1000 + 1750),
+      );
+      expect(copy.confidenceScore, 0.4);
+    });
+  }
+
+  for (final command in ['duplicate', 'paste']) {
+    test('timeline caption $command retains captured words and confidence', () {
+      final cue = SubtitleEntry(
+        id: 'timed-caption',
+        startTime: const Duration(seconds: 1),
+        endTime: const Duration(seconds: 3),
+        text: 'Uneven words',
+        confidenceScore: 0.4,
+        words: const [
+          WordTiming(
+            word: 'Uneven',
+            startTime: Duration(seconds: 1),
+            endTime: Duration(milliseconds: 1250),
+          ),
+          WordTiming(
+            word: 'words',
+            startTime: Duration(seconds: 2),
+            endTime: Duration(milliseconds: 2750),
+          ),
+        ],
+      );
+      final container = ProviderContainer(
+        overrides: [currentUserProvider.overrideWithValue(null)],
+      );
+      addTearDown(container.dispose);
+      final editor = container.read(editorProvider.notifier);
+      final subtitles = container.read(subtitleProvider.notifier);
+      subtitles.loadSubtitles([cue]);
+      editor.loadProject(
+        videoPath: 'missing.mp4',
+        projectId: 'timed-caption',
+        projectName: 'Caption',
+        timeline: EditorTimeline(
+          tracks: [
+            TimelineTrack(
+              id: 'captions',
+              name: 'Captions',
+              type: TimelineTrackType.subtitle,
+              section: TimelineTrackSection.textSubtitle,
+              clips: [TimelineClip.fromSubtitleEntry(cue, trackId: 'captions')],
+            ),
+          ],
+        ),
+      );
+      editor.selectClip(cue.id);
+      final controller = TimelineEditorController(
+        editor: editor,
+        subtitles: subtitles,
+        playheadPosition: () => const Duration(seconds: 5),
+      );
+      addTearDown(controller.dispose);
+      if (command == 'duplicate') {
+        expect(controller.duplicateSelection(), isTrue);
+      } else {
+        expect(controller.copySelection(), isTrue);
+        expect(controller.pasteAtPlayhead(), isTrue);
+      }
+      final copy = container
+          .read(subtitleProvider)
+          .entries
+          .singleWhere((entry) => entry.id != cue.id);
+      final displacement = copy.startTime - cue.startTime;
+      expect(copy.words, hasLength(2));
+      expect(
+        copy.words!.first.endTime,
+        const Duration(milliseconds: 1250) + displacement,
+      );
+      expect(
+        copy.words!.last.startTime,
+        const Duration(seconds: 2) + displacement,
+      );
+      expect(copy.confidenceScore, 0.4);
+      editor.undo();
+      expect(container.read(subtitleProvider).entries, hasLength(1));
+      editor.redo();
+      final redone = container
+          .read(subtitleProvider)
+          .entries
+          .singleWhere((entry) => entry.id == copy.id);
+      expect(redone.words!.last.startTime, copy.words!.last.startTime);
+      expect(redone.confidenceScore, 0.4);
+    });
+  }
 
   test('split command delegates to the workspace canonical operation', () {
     final clip = TimelineClip(

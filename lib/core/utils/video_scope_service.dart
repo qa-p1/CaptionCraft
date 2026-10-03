@@ -2,12 +2,12 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
-import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new/return_code.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
 import '../../features/editor/models/timeline_models.dart';
+import 'ffmpeg_operation.dart';
 import 'timeline_export_service.dart';
 
 enum EditorVideoScopeType { waveform, rgbParade, vectorscope, histogram }
@@ -60,7 +60,7 @@ class VideoScopeService {
       adjustments: adjustments,
       type: type,
     );
-    final session = await FFmpegKit.executeWithArguments([
+    final session = await FFmpegOperation().execute([
       '-hide_banner',
       '-y',
       '-ss',

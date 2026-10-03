@@ -3,12 +3,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
-import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new/return_code.dart';
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'timeline_media_cache_pruner.dart';
+import 'ffmpeg_operation.dart';
 
 typedef WaveformFingerprintResolver = Future<String> Function(String path);
 typedef WaveformGenerator =
@@ -224,7 +225,37 @@ class TimelineWaveformCache {
     required int width,
     required int height,
   }) async {
-    final session = await FFmpegKit.executeWithArguments([
+    final session = await FFmpegOperation().execute(
+      buildArguments(
+        sourcePath: sourcePath,
+        outputPath: outputPath,
+        sourceStart: sourceStart,
+        sourceDuration: sourceDuration,
+        audioStreamIndex: audioStreamIndex,
+        width: width,
+        height: height,
+      ),
+    );
+    final succeeded = ReturnCode.isSuccess(await session.getReturnCode());
+    if (!succeeded && kDebugMode) {
+      debugPrint(
+        'Waveform generation failed: ${await session.getAllLogsAsString()}',
+      );
+    }
+    return succeeded;
+  }
+
+  @visibleForTesting
+  static List<String> buildArguments({
+    required String sourcePath,
+    required String outputPath,
+    required Duration sourceStart,
+    required Duration sourceDuration,
+    required int audioStreamIndex,
+    required int width,
+    required int height,
+  }) {
+    return [
       '-y',
       '-ss',
       _seconds(sourceStart),
@@ -232,15 +263,15 @@ class TimelineWaveformCache {
       _seconds(sourceDuration),
       '-i',
       sourcePath,
-      '-map',
-      '0:a:$audioStreamIndex',
       '-filter_complex',
-      'showwavespic=s=${width}x$height:colors=white',
+      '[0:a:$audioStreamIndex]showwavespic=s=${width}x$height:colors=white[waveform]',
+      '-map',
+      '[waveform]',
+      '-an',
       '-frames:v',
       '1',
       outputPath,
-    ]);
-    return ReturnCode.isSuccess(await session.getReturnCode());
+    ];
   }
 
   static String _seconds(Duration duration) {

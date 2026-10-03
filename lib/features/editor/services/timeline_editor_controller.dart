@@ -92,11 +92,13 @@ class TimelineClipboardClip {
   final TimelineClip clip;
   final String sourceTrackId;
   final Duration relativeStart;
+  final SubtitleEntry? subtitle;
 
   const TimelineClipboardClip({
     required this.clip,
     required this.sourceTrackId,
     required this.relativeStart,
+    this.subtitle,
   });
 }
 
@@ -243,6 +245,10 @@ class TimelineEditorController extends ChangeNotifier {
             clip: entry.$2,
             sourceTrackId: entry.$1.id,
             relativeStart: entry.$2.startTime - origin,
+            subtitle: _subtitleState.entries
+                .where((subtitle) => subtitle.id == entry.$2.id)
+                .firstOrNull
+                ?.copyWith(),
           ),
       ],
     );
@@ -631,6 +637,7 @@ class TimelineEditorController extends ChangeNotifier {
         final newId = const Uuid().v4();
         final offset = source.startTime - _clipboard.origin;
         final nextStart = targetStart + offset;
+        final displacement = nextStart - source.startTime;
         final shiftedEntry = source.copyWith(
           id: newId,
           startTime: nextStart,
@@ -639,8 +646,8 @@ class TimelineEditorController extends ChangeNotifier {
               ?.map(
                 (word) => WordTiming(
                   word: word.word,
-                  startTime: word.startTime + offset,
-                  endTime: word.endTime + offset,
+                  startTime: word.startTime + displacement,
+                  endTime: word.endTime + displacement,
                 ),
               )
               .toList(),
@@ -702,6 +709,7 @@ class TimelineEditorController extends ChangeNotifier {
       for (final track in _editorState.timeline.tracks) track.id: track,
     };
     final newIds = <String>[];
+    final clonedSubtitles = <SubtitleEntry>[];
     for (final item in _clipboard.clips) {
       final target = targets[item.sourceTrackId];
       if (target == null) return false;
@@ -736,6 +744,26 @@ class TimelineEditorController extends ChangeNotifier {
       if (!probe.canPlaceClip(clone, ignoringClipId: clone.id)) {
         _feedback('There is no free space for the pasted selection');
         return false;
+      }
+      if (clone.type == TimelineTrackType.subtitle) {
+        final source = item.subtitle ?? old.toSubtitleEntry()!;
+        final displacement = clone.startTime - source.startTime;
+        clonedSubtitles.add(
+          source.copyWith(
+            id: clone.id,
+            startTime: clone.startTime,
+            endTime: clone.endTime,
+            words: source.words
+                ?.map(
+                  (word) => WordTiming(
+                    word: word.word,
+                    startTime: word.startTime + displacement,
+                    endTime: word.endTime + displacement,
+                  ),
+                )
+                .toList(),
+          ),
+        );
       }
       added.putIfAbsent(target.id, () => <TimelineClip>[]).add(clone);
       newIds.add(clone.id);
@@ -806,6 +834,9 @@ class TimelineEditorController extends ChangeNotifier {
           ...extraEffectContainers,
         ],
       ),
+      entries: clonedSubtitles.isEmpty
+          ? null
+          : [..._subtitleState.entries, ...clonedSubtitles],
     )) {
       return false;
     }

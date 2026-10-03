@@ -6,6 +6,7 @@ import 'package:caption_craft/features/editor/providers/playback_provider.dart';
 import 'package:caption_craft/features/editor/providers/subtitle_provider.dart';
 import 'package:caption_craft/features/editor/widgets/animated_subtitle_overlay.dart';
 import 'package:caption_craft/features/editor/widgets/video_preview_panel.dart';
+import 'package:caption_craft/features/editor/widgets/preview_transform_controls.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -59,7 +60,11 @@ void main() {
       ),
     );
     await tester.pump(const Duration(milliseconds: 300));
-    final target = find.byKey(const ValueKey('gesture_lower'));
+    final target = find.byWidgetPredicate(
+      (widget) =>
+          widget is PreviewTransformControls &&
+          widget.key == const ValueKey('gesture_lower'),
+    );
     expect(target, findsOneWidget);
     final center = tester.getCenter(target);
     final first = await tester.startGesture(
@@ -1495,7 +1500,7 @@ void main() {
     expect(find.byKey(mediaKey), findsOneWidget);
   });
 
-  testWidgets('region blur paints clean and clipped filtered media copies', (
+  testWidgets('region blur preserves one media owner while proxy renders', (
     tester,
   ) async {
     const mediaKey = ValueKey('region-blur-media');
@@ -1514,10 +1519,9 @@ void main() {
       ),
     );
 
-    expect(find.byType(ImageFiltered), findsOneWidget);
+    expect(find.byType(ImageFiltered), findsNothing);
     expect(find.byType(BackdropFilter), findsNothing);
-    expect(find.byType(ClipRect), findsOneWidget);
-    expect(find.byKey(mediaKey), findsNWidgets(2));
+    expect(find.byKey(mediaKey), findsOneWidget);
   });
 
   testWidgets('timeline blur wraps the composed base and overlay canvas', (

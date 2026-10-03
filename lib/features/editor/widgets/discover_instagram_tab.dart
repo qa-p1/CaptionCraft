@@ -312,33 +312,36 @@ class _DiscoverInstagramTabState extends State<DiscoverInstagramTab>
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: kBorder),
       ),
-      child: RadioGroup<String>(
-        groupValue: _selectedMediaId,
-        onChanged: (value) => setState(() => _selectedMediaId = value),
-        child: Column(
-          children: [
-            for (final entry in info.media.indexed)
-              RadioListTile<String>(
-                key: ValueKey('discover-instagram-media-${entry.$2.id}'),
-                value: entry.$2.id,
-                secondary: Icon(
-                  entry.$2.kind == DiscoverMediaKind.video
-                      ? Icons.movie_outlined
-                      : Icons.image_outlined,
-                  color: kAccent,
+      child: Material(
+        type: MaterialType.transparency,
+        child: RadioGroup<String>(
+          groupValue: _selectedMediaId,
+          onChanged: (value) => setState(() => _selectedMediaId = value),
+          child: Column(
+            children: [
+              for (final entry in info.media.indexed)
+                RadioListTile<String>(
+                  key: ValueKey('discover-instagram-media-${entry.$2.id}'),
+                  value: entry.$2.id,
+                  secondary: Icon(
+                    entry.$2.kind == DiscoverMediaKind.video
+                        ? Icons.movie_outlined
+                        : Icons.image_outlined,
+                    color: kAccent,
+                  ),
+                  title: Text(
+                    entry.$2.kind == DiscoverMediaKind.video
+                        ? 'Video ${entry.$1 + 1}'
+                        : 'Image ${entry.$1 + 1}',
+                    style: const TextStyle(color: kTextPrimary, fontSize: 12),
+                  ),
+                  subtitle: Text(
+                    entry.$2.mimeType ?? entry.$2.kind.name,
+                    style: const TextStyle(color: kTextSecondary, fontSize: 10),
+                  ),
                 ),
-                title: Text(
-                  entry.$2.kind == DiscoverMediaKind.video
-                      ? 'Video ${entry.$1 + 1}'
-                      : 'Image ${entry.$1 + 1}',
-                  style: const TextStyle(color: kTextPrimary, fontSize: 12),
-                ),
-                subtitle: Text(
-                  entry.$2.mimeType ?? entry.$2.kind.name,
-                  style: const TextStyle(color: kTextSecondary, fontSize: 10),
-                ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );

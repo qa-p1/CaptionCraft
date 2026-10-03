@@ -2,6 +2,7 @@ import 'resizable_editor_sheet.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/app_surface.dart';
@@ -71,6 +72,8 @@ class _KeyframeGraphEditorState extends State<KeyframeGraphEditor> {
   double _timeOffsetUs = 0;
   double? _valueCenter;
   bool _editGestureOpen = false;
+  final FocusNode _graphFocusNode = FocusNode(debugLabel: 'Keyframe graph');
+  _GraphDragKind _keyboardHandle = _GraphDragKind.none;
 
   @override
   void initState() {
@@ -112,6 +115,7 @@ class _KeyframeGraphEditorState extends State<KeyframeGraphEditor> {
   @override
   void dispose() {
     _endEdit();
+    _graphFocusNode.dispose();
     super.dispose();
   }
 
@@ -140,8 +144,102 @@ class _KeyframeGraphEditorState extends State<KeyframeGraphEditor> {
       _propertyFrames.where((frame) => _selectedKeyframeIds.contains(frame.id));
 
   void _selectOnly(String? id) {
+    _keyboardHandle = _GraphDragKind.none;
     _selectedKeyframeId = id;
     _selectedKeyframeIds = id == null ? <String>{} : <String>{id};
+  }
+
+  bool get _selectedHasSegment {
+    final frames = _propertyFrames;
+    final index = frames.indexWhere((frame) => frame.id == _selectedKeyframeId);
+    return index >= 0 && index + 1 < frames.length;
+  }
+
+  void _selectKeyboardHandle(_GraphDragKind kind) {
+    if (!_selectedHasSegment || _channelLocked) return;
+    setState(() => _keyboardHandle = kind);
+    _graphFocusNode.requestFocus();
+  }
+
+  KeyEventResult _handleGraphKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.digit1 || key == LogicalKeyboardKey.digit2) {
+      _selectKeyboardHandle(
+        key == LogicalKeyboardKey.digit1
+            ? _GraphDragKind.firstHandle
+            : _GraphDragKind.secondHandle,
+      );
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.escape) {
+      setState(() => _keyboardHandle = _GraphDragKind.none);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.delete ||
+        key == LogicalKeyboardKey.backspace) {
+      _deleteSelected();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.enter &&
+        _selectedFrame != null &&
+        !_channelLocked) {
+      _editSelectedNumeric();
+      return KeyEventResult.handled;
+    }
+    final arrows = <LogicalKeyboardKey, Offset>{
+      LogicalKeyboardKey.arrowLeft: const Offset(-1, 0),
+      LogicalKeyboardKey.arrowRight: const Offset(1, 0),
+      LogicalKeyboardKey.arrowUp: const Offset(0, 1),
+      LogicalKeyboardKey.arrowDown: const Offset(0, -1),
+    };
+    final delta = arrows[key];
+    if (delta != null &&
+        _keyboardHandle != _GraphDragKind.none &&
+        _selectedHasSegment &&
+        !_channelLocked) {
+      final selected = _selectedFrame!;
+      final current = selected.effectiveCurve;
+      final step = HardwareKeyboard.instance.isShiftPressed ? 0.1 : 0.02;
+      final first = _keyboardHandle == _GraphDragKind.firstHandle;
+      final curve = TimelineBezierCurve(
+        x1: current.x1 + (first ? delta.dx * step : 0),
+        y1: current.y1 + (first ? delta.dy * step : 0),
+        x2: current.x2 + (first ? 0 : delta.dx * step),
+        y2: current.y2 + (first ? 0 : delta.dy * step),
+      ).normalized();
+      _replaceFrame(
+        selected.copyWith(
+          interpolation: TimelineKeyframeInterpolation.cubicBezier,
+          curve: curve,
+        ),
+        recordHistory: true,
+      );
+      return KeyEventResult.handled;
+    }
+    if (key != LogicalKeyboardKey.arrowLeft &&
+        key != LogicalKeyboardKey.arrowRight &&
+        key != LogicalKeyboardKey.home &&
+        key != LogicalKeyboardKey.end) {
+      return KeyEventResult.ignored;
+    }
+    final frames = _propertyFrames;
+    if (frames.isEmpty) return KeyEventResult.handled;
+    final currentIndex = frames.indexWhere(
+      (frame) => frame.id == _selectedKeyframeId,
+    );
+    final index = key == LogicalKeyboardKey.home
+        ? 0
+        : key == LogicalKeyboardKey.end
+        ? frames.length - 1
+        : (currentIndex + (key == LogicalKeyboardKey.arrowLeft ? -1 : 1))
+              .clamp(0, frames.length - 1)
+              .toInt();
+    setState(() => _selectOnly(frames[index].id));
+    widget.onSeek(widget.clip.startTime + frames[index].time);
+    return KeyEventResult.handled;
   }
 
   Duration get _relativePlayhead {
@@ -640,6 +738,7 @@ class _KeyframeGraphEditorState extends State<KeyframeGraphEditor> {
   }
 
   void _onTap(_GraphGeometry geometry, TapUpDetails details) {
+    _graphFocusNode.requestFocus();
     final target = _hitTest(geometry, details.localPosition);
     if (target.id != null) {
       setState(() => _selectOnly(target.id));
@@ -796,87 +895,96 @@ class _KeyframeGraphEditorState extends State<KeyframeGraphEditor> {
                             ? kAccent.withValues(alpha: 0.07)
                             : kSurfaceElevated,
                         selected: property == _property,
-                        child: ListTile(
-                          key: ValueKey('keyframe_channel_${property.name}'),
-                          title: Text(_propertyLabel(property)),
-                          selected: property == _property,
-                          onTap: () {
-                            _selectProperty(property);
-                            Navigator.pop(sheetContext);
-                          },
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                key: ValueKey(
-                                  'keyframe_channel_visibility_${property.name}',
-                                ),
-                                tooltip: _hiddenProperties.contains(property)
-                                    ? 'Show channel'
-                                    : 'Hide channel',
-                                onPressed: () {
-                                  setState(() {
-                                    if (!_hiddenProperties.add(property)) {
-                                      _hiddenProperties.remove(property);
-                                    }
-                                  });
-                                  setSheetState(() {});
-                                },
-                                icon: Icon(
-                                  _hiddenProperties.contains(property)
-                                      ? Icons.visibility_off_rounded
-                                      : Icons.visibility_rounded,
-                                ),
+                        child: Semantics(
+                          container: true,
+                          explicitChildNodes: true,
+                          child: Material(
+                            color: Colors.transparent,
+                            child: ListTile(
+                              key: ValueKey(
+                                'keyframe_channel_${property.name}',
                               ),
-                              IconButton(
-                                key: ValueKey(
-                                  'keyframe_channel_solo_${property.name}',
-                                ),
-                                tooltip: _soloProperty == property
-                                    ? 'Clear solo'
-                                    : 'Solo channel',
-                                onPressed: () {
-                                  setState(() {
-                                    _soloProperty = _soloProperty == property
-                                        ? null
-                                        : property;
-                                    if (_soloProperty != null) {
-                                      _property = property;
-                                      _selectOnly(null);
-                                      _selectNearestToPlayhead();
-                                    }
-                                  });
-                                  setSheetState(() {});
-                                },
-                                icon: Icon(
-                                  Icons.headphones_rounded,
-                                  color: _soloProperty == property
-                                      ? kAccent
-                                      : null,
-                                ),
+                              title: Text(_propertyLabel(property)),
+                              selected: property == _property,
+                              onTap: () {
+                                _selectProperty(property);
+                                Navigator.pop(sheetContext);
+                              },
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    key: ValueKey(
+                                      'keyframe_channel_visibility_${property.name}',
+                                    ),
+                                    tooltip:
+                                        _hiddenProperties.contains(property)
+                                        ? 'Show channel'
+                                        : 'Hide channel',
+                                    onPressed: () {
+                                      setSheetState(() {
+                                        if (!_hiddenProperties.add(property)) {
+                                          _hiddenProperties.remove(property);
+                                        }
+                                      });
+                                    },
+                                    icon: Icon(
+                                      _hiddenProperties.contains(property)
+                                          ? Icons.visibility_off_rounded
+                                          : Icons.visibility_rounded,
+                                    ),
+                                  ),
+                                  IconButton(
+                                    key: ValueKey(
+                                      'keyframe_channel_solo_${property.name}',
+                                    ),
+                                    tooltip: _soloProperty == property
+                                        ? 'Clear solo'
+                                        : 'Solo channel',
+                                    onPressed: () {
+                                      setSheetState(() {
+                                        _soloProperty =
+                                            _soloProperty == property
+                                            ? null
+                                            : property;
+                                        if (_soloProperty != null) {
+                                          _property = property;
+                                          _selectOnly(null);
+                                          _selectNearestToPlayhead();
+                                        }
+                                      });
+                                    },
+                                    icon: Icon(
+                                      Icons.headphones_rounded,
+                                      color: _soloProperty == property
+                                          ? kAccent
+                                          : null,
+                                    ),
+                                  ),
+                                  IconButton(
+                                    key: ValueKey(
+                                      'keyframe_channel_lock_${property.name}',
+                                    ),
+                                    tooltip:
+                                        _lockedProperties.contains(property)
+                                        ? 'Unlock channel'
+                                        : 'Lock channel',
+                                    onPressed: () {
+                                      setSheetState(() {
+                                        if (!_lockedProperties.add(property)) {
+                                          _lockedProperties.remove(property);
+                                        }
+                                      });
+                                    },
+                                    icon: Icon(
+                                      _lockedProperties.contains(property)
+                                          ? Icons.lock_rounded
+                                          : Icons.lock_open_rounded,
+                                    ),
+                                  ),
+                                ],
                               ),
-                              IconButton(
-                                key: ValueKey(
-                                  'keyframe_channel_lock_${property.name}',
-                                ),
-                                tooltip: _lockedProperties.contains(property)
-                                    ? 'Unlock channel'
-                                    : 'Lock channel',
-                                onPressed: () {
-                                  setState(() {
-                                    if (!_lockedProperties.add(property)) {
-                                      _lockedProperties.remove(property);
-                                    }
-                                  });
-                                  setSheetState(() {});
-                                },
-                                icon: Icon(
-                                  _lockedProperties.contains(property)
-                                      ? Icons.lock_rounded
-                                      : Icons.lock_open_rounded,
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
                         ),
                       ),
@@ -889,6 +997,7 @@ class _KeyframeGraphEditorState extends State<KeyframeGraphEditor> {
         ),
       ),
     );
+    if (mounted) setState(() {});
   }
 
   @override
@@ -896,6 +1005,9 @@ class _KeyframeGraphEditorState extends State<KeyframeGraphEditor> {
     final frames = _propertyFrames;
     final selected = _selectedFrame;
     return Column(
+      key: ValueKey(
+        'graph_layout_${_channelLocked}_${_channelVisible}_$_property',
+      ),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
@@ -1052,6 +1164,51 @@ class _KeyframeGraphEditorState extends State<KeyframeGraphEditor> {
           ),
         ),
         const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: DropdownButton<String>(
+                key: const ValueKey('keyframe_graph_key_picker'),
+                isExpanded: true,
+                value: selected?.id,
+                hint: const Text('Select an existing keyframe'),
+                items: [
+                  for (var index = 0; index < frames.length; index++)
+                    DropdownMenuItem(
+                      value: frames[index].id,
+                      child: Text(
+                        'Key ${index + 1} · ${_formatTime(frames[index].time)} · '
+                        '${_range.format(frames[index].value)}',
+                      ),
+                    ),
+                ],
+                onChanged: (id) {
+                  if (id == null) return;
+                  setState(() => _selectOnly(id));
+                },
+              ),
+            ),
+            IconButton(
+              key: const ValueKey('keyframe_graph_first_handle'),
+              tooltip: 'Edit first Bézier handle (1, then arrow keys)',
+              isSelected: _keyboardHandle == _GraphDragKind.firstHandle,
+              onPressed: _selectedHasSegment && !_channelLocked
+                  ? () => _selectKeyboardHandle(_GraphDragKind.firstHandle)
+                  : null,
+              icon: const Icon(Icons.looks_one_outlined),
+            ),
+            IconButton(
+              key: const ValueKey('keyframe_graph_second_handle'),
+              tooltip: 'Edit second Bézier handle (2, then arrow keys)',
+              isSelected: _keyboardHandle == _GraphDragKind.secondHandle,
+              onPressed: _selectedHasSegment && !_channelLocked
+                  ? () => _selectKeyboardHandle(_GraphDragKind.secondHandle)
+                  : null,
+              icon: const Icon(Icons.looks_two_outlined),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
         Expanded(
           child: DecoratedBox(
             decoration: BoxDecoration(
@@ -1073,30 +1230,41 @@ class _KeyframeGraphEditorState extends State<KeyframeGraphEditor> {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final geometry = _geometry(constraints.biggest);
-                return GestureDetector(
-                  key: const ValueKey('keyframe_graph_canvas'),
-                  behavior: HitTestBehavior.opaque,
-                  onTapUp: (details) => _onTap(geometry, details),
-                  onDoubleTapDown: (details) =>
-                      _addAtGraphPosition(geometry, details.localPosition),
-                  onPanStart: (details) => _onPanStart(geometry, details),
-                  onPanUpdate: (details) => _onPanUpdate(geometry, details),
-                  onPanEnd: (_) => _onPanEnd(),
-                  onPanCancel: _onPanEnd,
-                  child: CustomPaint(
-                    painter: _KeyframeGraphPainter(
-                      geometry: geometry,
-                      frames: _channelVisible
-                          ? frames
-                          : const <TimelineKeyframe>[],
-                      selectedKeyframeId: _selectedKeyframeId,
-                      selectedKeyframeIds: _selectedKeyframeIds,
-                      selectionRect: _selectionRect,
-                      playhead: _relativePlayhead,
-                      fallbackValue: _fallbackValue,
-                      valueFormatter: _range.format,
+                return Focus(
+                  key: const ValueKey('keyframe_graph_keyboard_target'),
+                  focusNode: _graphFocusNode,
+                  onKeyEvent: _handleGraphKey,
+                  child: Semantics(
+                    label:
+                        'Keyframe graph. Left and Right select keys. '
+                        '1 or 2 selects a curve handle; arrow keys move it. '
+                        'Escape returns to key selection. Enter edits numerically.',
+                    child: GestureDetector(
+                      key: const ValueKey('keyframe_graph_canvas'),
+                      behavior: HitTestBehavior.opaque,
+                      onTapUp: (details) => _onTap(geometry, details),
+                      onDoubleTapDown: (details) =>
+                          _addAtGraphPosition(geometry, details.localPosition),
+                      onPanStart: (details) => _onPanStart(geometry, details),
+                      onPanUpdate: (details) => _onPanUpdate(geometry, details),
+                      onPanEnd: (_) => _onPanEnd(),
+                      onPanCancel: _onPanEnd,
+                      child: CustomPaint(
+                        painter: _KeyframeGraphPainter(
+                          geometry: geometry,
+                          frames: _channelVisible
+                              ? frames
+                              : const <TimelineKeyframe>[],
+                          selectedKeyframeId: _selectedKeyframeId,
+                          selectedKeyframeIds: _selectedKeyframeIds,
+                          selectionRect: _selectionRect,
+                          playhead: _relativePlayhead,
+                          fallbackValue: _fallbackValue,
+                          valueFormatter: _range.format,
+                        ),
+                        child: const SizedBox.expand(),
+                      ),
                     ),
-                    child: const SizedBox.expand(),
                   ),
                 );
               },

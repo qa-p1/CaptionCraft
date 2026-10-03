@@ -6,10 +6,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app.dart';
 import 'core/utils/desktop_window_close_service.dart';
 import 'firebase_options.dart';
+import 'package:video_player_media_kit/video_player_media_kit.dart';
+
+bool shouldLaunchLocalDesktop({
+  required TargetPlatform platform,
+  required bool firebaseConfigured,
+}) =>
+    !firebaseConfigured &&
+    (platform == TargetPlatform.windows || platform == TargetPlatform.linux);
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   DesktopWindowCloseService.initialize();
+  VideoPlayerMediaKit.ensureInitialized(linux: true);
 
   // Browsing stock media can otherwise leave hundreds of full-size thumbnails
   // in Flutter's process-wide cache. Keep a bounded working set so returning
@@ -20,10 +29,13 @@ void main() async {
 
   var launchMode = CaptionCraftLaunchMode.cloud;
   if (!kIsWeb &&
-      defaultTargetPlatform == TargetPlatform.windows &&
-      !DefaultFirebaseOptions.isConfiguredForCurrentPlatform) {
+      shouldLaunchLocalDesktop(
+        platform: defaultTargetPlatform,
+        firebaseConfigured:
+            DefaultFirebaseOptions.isConfiguredForCurrentPlatform,
+      )) {
     // This repository has no provisioned Firebase desktop application. Run a
-    // truthful local-first editor on Windows instead of crashing at startup or
+    // truthful local-first editor on desktop instead of crashing at startup or
     // inventing credentials from another platform.
     launchMode = CaptionCraftLaunchMode.localDesktop;
   } else {

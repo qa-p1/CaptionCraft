@@ -31,6 +31,7 @@ must not be described as an LGPL-only binary. See
 | Android | Maven `com.antonkarpenko:ffmpeg-kit-full-gpl:2.2.1` |
 | iOS | `ffmpeg-kit-ios-full-gpl-8.1.2.zip` |
 | Windows | `ffmpeg-kit-windows-x86_64-full-gpl-8.1.2.zip` |
+| Linux | System FFmpeg/ffprobe and libmpv; retain the exact distributor's notices/source records |
 
 The iOS/Windows inputs come from
 [`8.1.2-full-gpl`](https://github.com/sk3llo/ffmpeg_kit_flutter/releases/tag/8.1.2-full-gpl),

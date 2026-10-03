@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import '../../../core/utils/project_parse_diagnostics.dart';
+
 import 'package:uuid/uuid.dart';
 
 enum EditorEffectDomain { visual, audio }
@@ -323,19 +325,43 @@ extension EditorEffectTypeMetadata on EditorEffectType {
 
 double _effectDouble(Object? value, double fallback) {
   if (value is num && value.isFinite) return value.toDouble();
-  if (value is String) return double.tryParse(value) ?? fallback;
+  if (value is String) {
+    final parsed = double.tryParse(value);
+    if (parsed != null && parsed.isFinite) return parsed;
+  }
+  if (value != null) recordProjectParseLoss('Invalid effect numeric value.');
   return fallback;
 }
 
 int _effectInt(Object? value, int fallback) {
-  if (value is num) return value.toInt();
-  if (value is String) return int.tryParse(value) ?? fallback;
+  if (value is num && value.isFinite) return value.toInt();
+  if (value is String) {
+    final parsed = int.tryParse(value);
+    if (parsed != null) return parsed;
+  }
+  if (value != null) recordProjectParseLoss('Invalid effect integer value.');
   return fallback;
 }
 
 Map<String, dynamic> _effectMap(Object? value) {
-  if (value is! Map) return <String, dynamic>{};
+  if (value is! Map) {
+    if (value != null) recordProjectParseLoss('Expected a nested effect map.');
+    return <String, dynamic>{};
+  }
   return Map<String, dynamic>.from(value);
+}
+
+List<T> _effectModelsFromJson<T>(Object? value, T Function(Object?) parser) {
+  if (value is! List) {
+    if (value != null) recordProjectParseLoss('Expected a nested effect list.');
+    return const [];
+  }
+  return value.map((candidate) {
+    if (candidate is! Map) {
+      recordProjectParseLoss('Invalid item in a nested effect list.');
+    }
+    return parser(candidate);
+  }).toList();
 }
 
 EditorEffectType _effectType(Object? value) {
@@ -437,7 +463,6 @@ class EditorMaskTrackingKeyframe {
 
   factory EditorMaskTrackingKeyframe.fromJson(Object? value) {
     final json = _effectMap(value);
-    final rawPoints = json['points'];
     return EditorMaskTrackingKeyframe(
       id: json['id'] as String?,
       time: Duration(milliseconds: math.max(0, _effectInt(json['timeMs'], 0))),
@@ -445,9 +470,7 @@ class EditorMaskTrackingKeyframe {
       y: _effectDouble(json['y'], 0.25),
       width: _effectDouble(json['width'], 0.5),
       height: _effectDouble(json['height'], 0.5),
-      points: rawPoints is List
-          ? rawPoints.map(EditorMaskPoint.fromJson).toList()
-          : const [],
+      points: _effectModelsFromJson(json['points'], EditorMaskPoint.fromJson),
       confidence: _effectDouble(json['confidence'], 1),
     );
   }
@@ -583,10 +606,17 @@ class EditorEffectMask {
   }
 
   EditorEffectMask trimmedFromStart(Duration removedDuration) {
-    final removed = removedDuration.isNegative
-        ? Duration.zero
-        : removedDuration;
-    if (trackingKeyframes.isEmpty || removed == Duration.zero) return this;
+    if (trackingKeyframes.isEmpty || removedDuration == Duration.zero) {
+      return this;
+    }
+    if (removedDuration.isNegative) {
+      return copyWith(
+        trackingKeyframes: trackingKeyframes
+            .map((frame) => frame.copyWith(time: frame.time - removedDuration))
+            .toList(),
+      );
+    }
+    final removed = removedDuration;
     final resolved = resolvedAt(removed);
     final next = <EditorMaskTrackingKeyframe>[
       EditorMaskTrackingKeyframe(
@@ -675,14 +705,11 @@ class EditorEffectMask {
       inverted: json['inverted'] as bool? ?? false,
       trackingEnabled: json['trackingEnabled'] as bool? ?? false,
       trackingTargetId: json['trackingTargetId'] as String?,
-      points: json['points'] is List
-          ? (json['points'] as List).map(EditorMaskPoint.fromJson).toList()
-          : const [],
-      trackingKeyframes: json['trackingKeyframes'] is List
-          ? (json['trackingKeyframes'] as List)
-                .map(EditorMaskTrackingKeyframe.fromJson)
-                .toList()
-          : const [],
+      points: _effectModelsFromJson(json['points'], EditorMaskPoint.fromJson),
+      trackingKeyframes: _effectModelsFromJson(
+        json['trackingKeyframes'],
+        EditorMaskTrackingKeyframe.fromJson,
+      ),
     );
   }
 }
@@ -694,13 +721,25 @@ class EditorEffectParameterKeyframe {
   final double value;
   final EditorEffectInterpolation interpolation;
 
+  /// The retained portion of the original outgoing easing segment.
+  final double interpolationStart;
+  final double interpolationEnd;
+
   EditorEffectParameterKeyframe({
     String? id,
     required String parameter,
     required Duration time,
     required double value,
     this.interpolation = EditorEffectInterpolation.linear,
-  }) : id = id?.trim().isNotEmpty == true ? id! : const Uuid().v4(),
+    double interpolationStart = 0,
+    double interpolationEnd = 1,
+  }) : interpolationStart = interpolationStart.isFinite
+           ? interpolationStart.clamp(0.0, 1.0).toDouble()
+           : 0,
+       interpolationEnd = interpolationEnd.isFinite
+           ? interpolationEnd.clamp(0.0, 1.0).toDouble()
+           : 1,
+       id = id?.trim().isNotEmpty == true ? id! : const Uuid().v4(),
        parameter = parameter.trim().isEmpty ? 'amount' : parameter.trim(),
        time = time.isNegative ? Duration.zero : time,
        value = value.isFinite ? value : 0;
@@ -710,6 +749,8 @@ class EditorEffectParameterKeyframe {
     Duration? time,
     double? value,
     EditorEffectInterpolation? interpolation,
+    double? interpolationStart,
+    double? interpolationEnd,
   }) {
     return EditorEffectParameterKeyframe(
       id: id,
@@ -717,6 +758,8 @@ class EditorEffectParameterKeyframe {
       time: time ?? this.time,
       value: value ?? this.value,
       interpolation: interpolation ?? this.interpolation,
+      interpolationStart: interpolationStart ?? this.interpolationStart,
+      interpolationEnd: interpolationEnd ?? this.interpolationEnd,
     );
   }
 
@@ -726,7 +769,30 @@ class EditorEffectParameterKeyframe {
       time: time,
       value: value,
       interpolation: interpolation,
+      interpolationStart: interpolationStart,
+      interpolationEnd: interpolationEnd,
     );
+  }
+
+  double interpolationProgress(double progress) {
+    double ease(double value) => switch (interpolation) {
+      EditorEffectInterpolation.hold => value < 1 ? 0.0 : 1.0,
+      EditorEffectInterpolation.linear => value,
+      EditorEffectInterpolation.easeIn => value * value,
+      EditorEffectInterpolation.easeOut => 1 - (1 - value) * (1 - value),
+      EditorEffectInterpolation.easeInOut =>
+        value < 0.5
+            ? 2 * value * value
+            : (1 - math.pow(-2 * value + 2, 2) / 2).toDouble(),
+    };
+    final start = interpolationStart;
+    final end = math.max(start, interpolationEnd);
+    final first = ease(start);
+    final delta = ease(end) - first;
+    if (delta.abs() < 1e-12) {
+      return interpolation == EditorEffectInterpolation.hold ? 0 : progress;
+    }
+    return (ease(start + (end - start) * progress) - first) / delta;
   }
 
   Map<String, dynamic> toJson() => {
@@ -735,6 +801,8 @@ class EditorEffectParameterKeyframe {
     'timeMs': time.inMilliseconds,
     'value': value,
     'interpolation': interpolation.name,
+    if (interpolationStart != 0) 'interpolationStart': interpolationStart,
+    if (interpolationEnd != 1) 'interpolationEnd': interpolationEnd,
   };
 
   factory EditorEffectParameterKeyframe.fromJson(Map<String, dynamic> json) {
@@ -744,6 +812,8 @@ class EditorEffectParameterKeyframe {
       time: Duration(milliseconds: _effectInt(json['timeMs'], 0)),
       value: _effectDouble(json['value'], 0),
       interpolation: _effectInterpolation(json['interpolation']),
+      interpolationStart: _effectDouble(json['interpolationStart'], 0),
+      interpolationEnd: _effectDouble(json['interpolationEnd'], 1),
     );
   }
 }
@@ -757,6 +827,8 @@ class EditorEffect {
   final Map<String, dynamic> parameters;
   final EditorEffectMask? mask;
   final List<EditorEffectParameterKeyframe> keyframes;
+  late final Map<String, List<EditorEffectParameterKeyframe>>
+  _keyframesByParameter = _indexParameterKeyframes();
 
   EditorEffect({
     String? id,
@@ -786,40 +858,45 @@ class EditorEffect {
     return _effectDouble(parameters[name], fallback);
   }
 
+  Map<String, List<EditorEffectParameterKeyframe>> _indexParameterKeyframes() {
+    final index = <String, List<EditorEffectParameterKeyframe>>{};
+    for (final frame in keyframes) {
+      (index[frame.parameter] ??= []).add(frame);
+    }
+    for (final frames in index.values) {
+      frames.sort((a, b) => a.time.compareTo(b.time));
+    }
+    return index;
+  }
+
   double parameterAt(String name, Duration time, {double fallback = 0}) {
-    final frames =
-        keyframes.where((keyframe) => keyframe.parameter == name).toList()
-          ..sort((a, b) => a.time.compareTo(b.time));
-    if (frames.isEmpty) return parameter(name, fallback);
+    final frames = _keyframesByParameter[name];
+    if (frames == null || frames.isEmpty) return parameter(name, fallback);
     if (time <= frames.first.time) return frames.first.value;
     if (time >= frames.last.time) return frames.last.value;
-    for (var index = 1; index < frames.length; index++) {
-      final previous = frames[index - 1];
-      final next = frames[index];
-      if (time <= next.time) {
-        final total = math.max(
-          1,
-          next.time.inMicroseconds - previous.time.inMicroseconds,
-        );
-        final progress =
-            ((time.inMicroseconds - previous.time.inMicroseconds) / total)
-                .clamp(0.0, 1.0)
-                .toDouble();
-        final eased = switch (previous.interpolation) {
-          EditorEffectInterpolation.hold => progress < 1 ? 0.0 : 1.0,
-          EditorEffectInterpolation.linear => progress,
-          EditorEffectInterpolation.easeIn => progress * progress,
-          EditorEffectInterpolation.easeOut =>
-            1 - (1 - progress) * (1 - progress),
-          EditorEffectInterpolation.easeInOut =>
-            progress < 0.5
-                ? 2 * progress * progress
-                : (1 - math.pow(-2 * progress + 2, 2) / 2).toDouble(),
-        };
-        return previous.value + (next.value - previous.value) * eased;
+    var lower = 1;
+    var upper = frames.length - 1;
+    while (lower < upper) {
+      final middle = (lower + upper) ~/ 2;
+      if (time <= frames[middle].time) {
+        upper = middle;
+      } else {
+        lower = middle + 1;
       }
     }
-    return frames.last.value;
+    final previous = frames[lower - 1];
+    final next = frames[lower];
+    final total = math.max(
+      1,
+      next.time.inMicroseconds - previous.time.inMicroseconds,
+    );
+    final progress =
+        ((time.inMicroseconds - previous.time.inMicroseconds) / total)
+            .clamp(0.0, 1.0)
+            .toDouble();
+    return previous.value +
+        (next.value - previous.value) *
+            previous.interpolationProgress(progress);
   }
 
   EditorEffect copyWith({
@@ -867,9 +944,19 @@ class EditorEffect {
     Duration removedDuration, {
     bool cloneIdentity = false,
   }) {
-    final removed = removedDuration.isNegative
-        ? Duration.zero
-        : removedDuration;
+    if (removedDuration == Duration.zero) {
+      return cloneIdentity ? cloneWithNewId() : this;
+    }
+    if (removedDuration.isNegative) {
+      final extended = copyWith(
+        keyframes: keyframes
+            .map((frame) => frame.copyWith(time: frame.time - removedDuration))
+            .toList(),
+        mask: mask?.trimmedFromStart(removedDuration),
+      );
+      return cloneIdentity ? extended.cloneWithNewId() : extended;
+    }
+    final removed = removedDuration;
     final trimmed = <EditorEffectParameterKeyframe>[];
     final parametersWithFrames = keyframes
         .map((keyframe) => keyframe.parameter)
@@ -886,6 +973,13 @@ class EditorEffect {
       final exactBoundary = frames
           .where((keyframe) => keyframe.time == removed)
           .firstOrNull;
+      final previous = frames.where((frame) => frame.time < removed).lastOrNull;
+      final next = frames.where((frame) => frame.time > removed).firstOrNull;
+      final outgoing = exactBoundary ?? previous;
+      final cutProgress = previous != null && next != null
+          ? (removed - previous.time).inMicroseconds /
+                (next.time - previous.time).inMicroseconds
+          : 0.0;
       trimmed.add(
         EditorEffectParameterKeyframe(
           id: cloneIdentity ? null : exactBoundary?.id,
@@ -893,12 +987,15 @@ class EditorEffect {
           time: Duration.zero,
           value: boundaryValue,
           interpolation:
-              exactBoundary?.interpolation ??
-              frames
-                  .where((keyframe) => keyframe.time <= removed)
-                  .lastOrNull
-                  ?.interpolation ??
-              EditorEffectInterpolation.linear,
+              outgoing?.interpolation ?? EditorEffectInterpolation.linear,
+          interpolationStart: exactBoundary != null
+              ? exactBoundary.interpolationStart
+              : previous != null && next != null
+              ? previous.interpolationStart +
+                    (previous.interpolationEnd - previous.interpolationStart) *
+                        cutProgress
+              : 0,
+          interpolationEnd: outgoing?.interpolationEnd ?? 1,
         ),
       );
       for (final frame in frames.where((keyframe) => keyframe.time > removed)) {
@@ -909,6 +1006,8 @@ class EditorEffect {
             time: frame.time - removed,
             value: frame.value,
             interpolation: frame.interpolation,
+            interpolationStart: frame.interpolationStart,
+            interpolationEnd: frame.interpolationEnd,
           ),
         );
       }
@@ -935,10 +1034,25 @@ class EditorEffect {
       final frames = keyframes
           .where((keyframe) => keyframe.parameter == parameterName)
           .toList();
-      trimmed.addAll(frames.where((keyframe) => keyframe.time <= end));
+      final retained = frames
+          .where((keyframe) => keyframe.time <= end)
+          .toList();
       if (frames.any((keyframe) => keyframe.time > end) &&
           !frames.any((keyframe) => keyframe.time == end)) {
-        trimmed.add(
+        final next = frames.firstWhere((frame) => frame.time > end);
+        if (retained.isNotEmpty) {
+          final previous = retained.last;
+          final progress =
+              (end - previous.time).inMicroseconds /
+              (next.time - previous.time).inMicroseconds;
+          retained[retained.length - 1] = previous.copyWith(
+            interpolationEnd:
+                previous.interpolationStart +
+                (previous.interpolationEnd - previous.interpolationStart) *
+                    progress,
+          );
+        }
+        retained.add(
           EditorEffectParameterKeyframe(
             parameter: parameterName,
             time: end,
@@ -956,6 +1070,7 @@ class EditorEffect {
           ),
         );
       }
+      trimmed.addAll(retained);
     }
     return copyWith(keyframes: trimmed, mask: mask?.trimmedToDuration(end));
   }
@@ -1026,13 +1141,24 @@ class EditorEffect {
         final map = candidate is Map
             ? Map<String, dynamic>.from(candidate)
             : null;
-        if (map == null) continue;
+        if (map == null) {
+          recordProjectParseLoss('Invalid effect keyframe.');
+          continue;
+        }
         try {
           keyframes.add(EditorEffectParameterKeyframe.fromJson(map));
-        } catch (_) {}
+        } catch (_) {
+          recordProjectParseLoss('Could not restore an effect keyframe.');
+        }
       }
     }
+    if (rawKeyframes != null && rawKeyframes is! List) {
+      recordProjectParseLoss('Expected an effect keyframe list.');
+    }
     final maskValue = json['mask'];
+    if (maskValue != null && maskValue is! Map) {
+      recordProjectParseLoss('Expected an effect mask map.');
+    }
     final maskMap = maskValue is Map
         ? Map<String, dynamic>.from(maskValue)
         : null;
@@ -1063,6 +1189,8 @@ List<EditorEffectParameterKeyframe> _normalizedEffectKeyframes(
       time: keyframe.time,
       value: keyframe.value,
       interpolation: keyframe.interpolation,
+      interpolationStart: keyframe.interpolationStart,
+      interpolationEnd: keyframe.interpolationEnd,
     );
     if (!usedIds.add(normalized.id)) {
       normalized = normalized.cloneWithNewId();
@@ -1174,17 +1302,32 @@ class EditorEffectStack {
   };
 
   factory EditorEffectStack.fromJson(Object? value) {
-    if (value is! Map) return const EditorEffectStack();
+    if (value is! Map) {
+      if (value != null) {
+        recordProjectParseLoss('Expected an effect stack map.');
+      }
+      return const EditorEffectStack();
+    }
     final rawEffects = value['effects'];
-    if (rawEffects is! List) return const EditorEffectStack();
+    if (rawEffects is! List) {
+      if (rawEffects != null) {
+        recordProjectParseLoss('Expected an effect list.');
+      }
+      return const EditorEffectStack();
+    }
     final effects = <EditorEffect>[];
     for (final candidate in rawEffects) {
-      if (candidate is! Map) continue;
+      if (candidate is! Map) {
+        recordProjectParseLoss('Invalid effect in the effect stack.');
+        continue;
+      }
       try {
         effects.add(
           EditorEffect.fromJson(Map<String, dynamic>.from(candidate)),
         );
-      } catch (_) {}
+      } catch (_) {
+        recordProjectParseLoss('Could not restore an effect.');
+      }
     }
     return EditorEffectStack(effects: List.unmodifiable(effects));
   }
@@ -1454,16 +1597,23 @@ class EditorColorCurve {
 
   factory EditorColorCurve.fromJson(Object? value) {
     if (value is! Map || value['points'] is! List) {
+      if (value != null) recordProjectParseLoss('Invalid color curve.');
       return const EditorColorCurve();
     }
     final points = <EditorColorCurvePoint>[];
     for (final candidate in value['points'] as List) {
-      if (candidate is! Map) continue;
+      if (candidate is! Map) {
+        recordProjectParseLoss('Invalid color curve point.');
+        continue;
+      }
       points.add(
         EditorColorCurvePoint.fromJson(Map<String, dynamic>.from(candidate)),
       );
     }
     points.sort((a, b) => a.input.compareTo(b.input));
+    if (points.length < 2) {
+      recordProjectParseLoss('Color curve has fewer than two valid points.');
+    }
     return EditorColorCurve(
       points: points.length >= 2
           ? points
@@ -1651,6 +1801,9 @@ class EditorColorQualifier {
 
   factory EditorColorQualifier.fromJson(Object? value) {
     final json = _effectMap(value);
+    if (json['spatialMask'] != null && json['spatialMask'] is! Map) {
+      recordProjectParseLoss('Expected a qualifier mask map.');
+    }
     return EditorColorQualifier(
       enabled: json['enabled'] as bool? ?? false,
       skinTone: json['skinTone'] as bool? ?? false,
@@ -1785,8 +1938,12 @@ class EditorColorManagementSettings {
           luts.add(
             EditorLutAsset.fromJson(Map<String, dynamic>.from(candidate)),
           );
+        } else {
+          recordProjectParseLoss('Invalid color-management LUT.');
         }
       }
+    } else if (rawLuts != null) {
+      recordProjectParseLoss('Expected a color-management LUT list.');
     }
     return EditorColorManagementSettings(
       workingSpace: EditorColorSpace.values.firstWhere(

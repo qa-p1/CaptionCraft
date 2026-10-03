@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:caption_craft/core/theme/app_theme.dart';
@@ -565,6 +566,72 @@ void main() {
     await _disposeEditorAndDrain(tester);
   });
 
+  testWidgets('gesture commit autosaves the final document', (tester) async {
+    _setTestView(tester, const Size(1180, 820));
+    final project = _freshProject();
+    final container = ProviderContainer(
+      overrides: [currentUserProvider.overrideWithValue(null)],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: EditorScreen(project: project),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    final editor = container.read(editorProvider.notifier);
+    editor.beginTimelineGestureEdit();
+    for (var position = 1; position <= 20; position++) {
+      final timeline = container.read(editorProvider).timeline;
+      editor.setTimeline(
+        timeline.copyWith(
+          markers: [
+            TimelineMarker(
+              id: 'gesture-marker',
+              label: 'Final position',
+              position: Duration(milliseconds: position * 10),
+            ),
+          ],
+        ),
+        recordHistory: false,
+        gestureUpdate: true,
+      );
+      await tester.pump();
+    }
+    editor.endTimelineGestureEdit();
+    await tester.pump(const Duration(milliseconds: 700));
+    final persisted = File(
+      '${documentsDirectory.path}/caption_craft_projects/${project.id}.json',
+    );
+    Project? restored;
+    for (var attempt = 0; attempt < 40; attempt++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      if (!persisted.existsSync()) continue;
+      restored = Project.fromJson(
+        jsonDecode(persisted.readAsStringSync()) as Map<String, dynamic>,
+      );
+      if (restored.timeline.markers.any(
+        (marker) => marker.position == const Duration(milliseconds: 200),
+      )) {
+        break;
+      }
+    }
+    expect(restored, isNotNull);
+    expect(
+      restored!.timeline.markers.single.position,
+      const Duration(milliseconds: 200),
+    );
+    expect(tester.takeException(), isNull);
+    await _disposeEditorAndDrain(tester);
+  });
+
   testWidgets('back navigation waits for the latest local project save', (
     tester,
   ) async {
@@ -818,7 +885,33 @@ Future<void> _waitForEditorToClose(WidgetTester tester) async {
 Future<void> _disposeEditorAndDrain(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox.shrink());
   await tester.pump();
-  await tester.runAsync(ProjectLocalStorage.waitForPendingSavesForTesting);
+  // The save starts in the widget test's fake zone. Real file operations need
+  // wall time, and their continuations need fake microtasks to be pumped; an
+  // awaited runAsync drain alone prevents those continuations from running.
+  var drained = false;
+  Object? saveError;
+  unawaited(
+    ProjectLocalStorage.waitForPendingSavesForTesting().then<void>(
+      (_) => drained = true,
+      onError: (Object error) => saveError = error,
+    ),
+  );
+  for (
+    var attempt = 0;
+    attempt < 40 && !drained && saveError == null;
+    attempt++
+  ) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  expect(saveError, isNull);
+  expect(
+    drained,
+    isTrue,
+    reason: 'Pending local saves must finish after disposal.',
+  );
 }
 
 Future<void> _waitForText(WidgetTester tester, String text) async {

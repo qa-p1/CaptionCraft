@@ -127,6 +127,337 @@ void main() {
       expect(restored.lastModifiedAt, recoveredAt);
       expect(library.single.subtitles.single.text, 'Recovered caption');
     });
+
+    for (final damage in [
+      'clip',
+      'keyframe',
+      'effect',
+      'mask point',
+      'mask tracking',
+      'curve point',
+      'LUT',
+      'effect parameters',
+      'caption',
+      'future',
+    ]) {
+      test('recovers intact backup after nested $damage damage', () async {
+        final initialAt = DateTime.utc(2026, 7, 29, 11);
+        final initial = _project(
+          captionText: 'Intact caption',
+          lastModifiedAt: initialAt,
+          captionsModifiedAt: initialAt,
+        );
+        await ProjectLocalStorage.saveProject(initial);
+        final path = p.join(
+          documentsDirectory.path,
+          'caption_craft_projects',
+          '${initial.id}.json',
+        );
+        await File(path).copy('$path.bak');
+        final damaged =
+            jsonDecode(jsonEncode(initial.toJson())) as Map<String, dynamic>;
+        damaged['lastModifiedAt'] = initialAt
+            .add(const Duration(minutes: 1))
+            .toIso8601String();
+        final timeline = damaged['timeline'] as Map<String, dynamic>;
+        final track =
+            (timeline['tracks'] as List).first as Map<String, dynamic>;
+        final clip = (track['clips'] as List).first as Map<String, dynamic>;
+        switch (damage) {
+          case 'clip':
+            clip['endTimeMs'] = clip['startTimeMs'];
+          case 'keyframe':
+            clip['keyframes'] = [
+              {'timeMs': 0, 'property': 'opacity', 'value': 'damaged'},
+            ];
+          case 'effect':
+            clip['effectStack'] = {
+              'effects': ['damaged'],
+            };
+          case 'mask point':
+          case 'mask tracking':
+            clip['effectStack'] = {
+              'effects': [
+                {
+                  'type': 'gaussianBlur',
+                  'mask': {
+                    damage == 'mask point' ? 'points' : 'trackingKeyframes': [
+                      'damaged',
+                    ],
+                  },
+                },
+              ],
+            };
+          case 'curve point':
+            (clip['colorAdjustments'] as Map)['rgbCurve'] = {
+              'points': [
+                {'input': 0, 'output': 0},
+                'damaged',
+                {'input': 1, 'output': 1},
+              ],
+            };
+          case 'LUT':
+            (timeline['colorManagement'] as Map)['luts'] = ['damaged'];
+          case 'effect parameters':
+            clip['effectStack'] = {
+              'effects': [
+                {'type': 'gaussianBlur', 'parameters': 'damaged'},
+              ],
+            };
+          case 'caption':
+            (damaged['subtitles'] as List).add('damaged');
+          case 'future':
+            timeline['schemaVersion'] = EditorTimeline.currentSchemaVersion + 1;
+        }
+        await File(path).writeAsString(jsonEncode(damaged), flush: true);
+
+        final recovered = await ProjectLocalStorage.loadProject(initial.id);
+        expect(recovered, isNotNull);
+        expect(recovered!.lastModifiedAt, initialAt);
+        expect(
+          recovered.timeline.tracks.expand((track) => track.clips).length,
+          initial.timeline.tracks.expand((track) => track.clips).length,
+        );
+        await ProjectLocalStorage.saveProject(
+          recovered.copyWith(
+            name: 'Recovered edit',
+            lastModifiedAt: initialAt.add(const Duration(minutes: 2)),
+          ),
+        );
+        final backup = Project.fromJson(
+          jsonDecode(await File('$path.bak').readAsString())
+              as Map<String, dynamic>,
+        );
+        expect(
+          backup.timeline.tracks.expand((track) => track.clips).length,
+          initial.timeline.tracks.expand((track) => track.clips).length,
+        );
+        expect(backup.subtitles.single.text, 'Intact caption');
+        expect(
+          (await ProjectLocalStorage.loadProject(initial.id))!.name,
+          'Recovered edit',
+        );
+      });
+    }
+
+    test(
+      'loads legacy nested effects with numeric strings and omitted lists',
+      () async {
+        final at = DateTime.utc(2026, 7, 29, 11);
+        final initial = _project(
+          captionText: 'Legacy caption',
+          lastModifiedAt: at,
+          captionsModifiedAt: at,
+        );
+        await ProjectLocalStorage.saveProject(initial);
+        final data = initial.toJson();
+        final clip =
+            (((data['timeline'] as Map)['tracks'] as List).first['clips']
+                        as List)
+                    .first
+                as Map;
+        clip['effectStack'] = {
+          'effects': [
+            {
+              'type': 'gaussianBlur',
+              'intensity': '0.75',
+              'parameters': {'radius': '12'},
+              'mask': {'x': '0.2', 'width': '0.5'},
+              'keyframes': [
+                {'parameter': 'radius', 'timeMs': '250', 'value': '20'},
+              ],
+            },
+          ],
+        };
+        (clip['colorAdjustments'] as Map)['rgbCurve'] = {
+          'points': [
+            {'input': '0', 'output': '0'},
+            {'input': '1', 'output': '0.9'},
+          ],
+        };
+        final path = p.join(
+          documentsDirectory.path,
+          'caption_craft_projects',
+          '${initial.id}.json',
+        );
+        await File(path).writeAsString(jsonEncode(data));
+        final restored = (await ProjectLocalStorage.loadProject(initial.id))!;
+        final restoredClip = restored.timeline.tracks.first.clips.first;
+        final effect = restoredClip.effectStack.effects.single;
+        expect(effect.intensity, 0.75);
+        expect(effect.mask!.x, 0.2);
+        expect(effect.mask!.trackingKeyframes, isEmpty);
+        expect(effect.keyframes.single.time, const Duration(milliseconds: 250));
+        expect(effect.keyframes.single.value, 20);
+        expect(restoredClip.colorAdjustments.rgbCurve.points.last.output, 0.9);
+      },
+    );
+
+    test('preserves damaged-only files instead of overwriting them', () async {
+      final initialAt = DateTime.utc(2026, 7, 29, 11);
+      final project = _project(
+        captionText: 'Caption',
+        lastModifiedAt: initialAt,
+        captionsModifiedAt: initialAt,
+      );
+      await ProjectLocalStorage.saveProject(project);
+      final path = p.join(
+        documentsDirectory.path,
+        'caption_craft_projects',
+        '${project.id}.json',
+      );
+      final damaged = project.toJson();
+      damaged['timeline'] = {
+        'tracks': ['damaged'],
+      };
+      final content = jsonEncode(damaged);
+      await File(path).writeAsString(content, flush: true);
+      expect(await ProjectLocalStorage.loadProject(project.id), isNull);
+      await expectLater(
+        ProjectLocalStorage.saveProject(project),
+        throwsStateError,
+      );
+      expect(await File(path).readAsString(), content);
+    });
+
+    test(
+      'delete preserves another account project and every recovery copy',
+      () async {
+        final at = DateTime.utc(2026, 7, 29, 11);
+        final project = _project(
+          captionText: 'Owned caption',
+          lastModifiedAt: at,
+          captionsModifiedAt: at,
+        ).copyWith(ownerUid: 'account-a');
+        await ProjectLocalStorage.saveProject(project);
+        final path = p.join(
+          documentsDirectory.path,
+          'caption_craft_projects',
+          '${project.id}.json',
+        );
+        await File(path).copy('$path.bak');
+        await File(path).copy('$path.tmp');
+        await expectLater(
+          ProjectLocalStorage.deleteProject(project.id, ownerUid: 'account-b'),
+          throwsStateError,
+        );
+        await expectLater(
+          ProjectLocalStorage.deleteProject(project.id),
+          throwsStateError,
+        );
+        for (final suffix in ['', '.bak', '.tmp']) {
+          expect(await File('$path$suffix').exists(), isTrue);
+        }
+        expect(
+          await ProjectLocalStorage.loadDeletedProjectIds('account-b'),
+          isEmpty,
+        );
+        expect(
+          (await ProjectLocalStorage.loadProject(
+            project.id,
+            ownerUid: 'account-a',
+          ))!.subtitles.single.text,
+          'Owned caption',
+        );
+        await ProjectLocalStorage.deleteProject(
+          project.id,
+          ownerUid: 'account-a',
+        );
+        for (final suffix in ['', '.bak', '.tmp']) {
+          expect(await File('$path$suffix').exists(), isFalse);
+        }
+        expect(
+          await ProjectLocalStorage.loadDeletedProjectIds('account-a'),
+          contains(project.id),
+        );
+      },
+    );
+
+    test(
+      'delete checks backup ownership before removing a colliding primary',
+      () async {
+        final at = DateTime.utc(2026, 7, 29, 11);
+        final project = _project(
+          captionText: 'Owned caption',
+          lastModifiedAt: at,
+          captionsModifiedAt: at,
+        ).copyWith(ownerUid: 'account-a');
+        await ProjectLocalStorage.saveProject(project);
+        final path = p.join(
+          documentsDirectory.path,
+          'caption_craft_projects',
+          '${project.id}.json',
+        );
+        await File(path).copy('$path.bak');
+        await File(path).writeAsString(
+          jsonEncode(project.copyWith(ownerUid: 'account-b').toJson()),
+        );
+        await expectLater(
+          ProjectLocalStorage.deleteProject(project.id, ownerUid: 'account-b'),
+          throwsStateError,
+        );
+        expect(await File(path).exists(), isTrue);
+        expect(await File('$path.bak').exists(), isTrue);
+        expect(
+          await ProjectLocalStorage.loadDeletedProjectIds('account-b'),
+          isEmpty,
+        );
+      },
+    );
+
+    test(
+      'delete preserves a foreign backup with damaged ID metadata',
+      () async {
+        final at = DateTime.utc(2026, 7, 29, 11);
+        final project = _project(
+          captionText: 'Caller caption',
+          lastModifiedAt: at,
+          captionsModifiedAt: at,
+        ).copyWith(ownerUid: 'account-b');
+        await ProjectLocalStorage.saveProject(project);
+        final path = p.join(
+          documentsDirectory.path,
+          'caption_craft_projects',
+          '${project.id}.json',
+        );
+        final foreignBackup = project.copyWith(ownerUid: 'account-a').toJson()
+          ..remove('id');
+        await File('$path.bak').writeAsString(jsonEncode(foreignBackup));
+        await expectLater(
+          ProjectLocalStorage.deleteProject(project.id, ownerUid: 'account-b'),
+          throwsStateError,
+        );
+        expect(await File(path).exists(), isTrue);
+        expect(await File('$path.bak').exists(), isTrue);
+        expect(
+          await ProjectLocalStorage.loadDeletedProjectIds('account-b'),
+          isEmpty,
+        );
+      },
+    );
+
+    test(
+      'continues loading intact legacy projects with absent optional fields',
+      () async {
+        final dir = Directory(
+          p.join(documentsDirectory.path, 'caption_craft_projects'),
+        );
+        await dir.create(recursive: true);
+        await File(p.join(dir.path, 'legacy.json')).writeAsString(
+          jsonEncode({
+            'id': 'legacy',
+            'videoPath': '/media/legacy.mp4',
+            'durationMs': 5000,
+            'subtitles': [],
+            'createdAt': '2026-07-29T11:00:00Z',
+            'lastModifiedAt': '2026-07-29T11:00:00Z',
+          }),
+        );
+        final restored = await ProjectLocalStorage.loadProject('legacy');
+        expect(restored, isNotNull);
+        expect(restored!.timeline.visualMediaClips, hasLength(1));
+      },
+    );
   });
 
   group('local and database reconciliation', () {

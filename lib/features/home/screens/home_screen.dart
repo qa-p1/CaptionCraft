@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path/path.dart' as path;
@@ -1210,7 +1211,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   ),
                 ),
                 Text(
-                  _isLocalDesktopMode ? 'WINDOWS · LOCAL ONLY' : 'LOCAL STUDIO',
+                  _isLocalDesktopMode
+                      ? '${defaultTargetPlatform == TargetPlatform.linux ? 'LINUX' : 'WINDOWS'} · LOCAL ONLY'
+                      : 'LOCAL STUDIO',
                   style: AppTextStyles.label,
                 ),
               ],

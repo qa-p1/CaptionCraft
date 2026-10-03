@@ -765,55 +765,9 @@ Widget buildBlurredMediaPreviewForTesting({
   if (blur.mode == ClipBlurMode.full) {
     return ImageFiltered(imageFilter: filter, child: child);
   }
-  if (blur.mode != ClipBlurMode.region) return child;
-  return LayoutBuilder(
-    builder: (context, constraints) {
-      if (!constraints.hasBoundedWidth ||
-          !constraints.hasBoundedHeight ||
-          constraints.maxWidth <= 0 ||
-          constraints.maxHeight <= 0) {
-        return child;
-      }
-      final width = constraints.maxWidth;
-      final height = constraints.maxHeight;
-      final left = width * blur.safeRegionX;
-      final top = height * blur.safeRegionY;
-      final regionWidth = width * blur.safeRegionWidth;
-      final regionHeight = height * blur.safeRegionHeight;
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          child,
-          Positioned(
-            left: left,
-            top: top,
-            width: regionWidth,
-            height: regionHeight,
-            child: ClipRect(
-              child: OverflowBox(
-                alignment: Alignment.topLeft,
-                minWidth: width,
-                maxWidth: width,
-                minHeight: height,
-                maxHeight: height,
-                child: Transform.translate(
-                  offset: Offset(-left, -top),
-                  child: SizedBox(
-                    width: width,
-                    height: height,
-                    // Paint an explicitly filtered copy of the media in the
-                    // ROI. This works for texture-backed video without
-                    // relying on BackdropFilter sampling platform pixels.
-                    child: ImageFiltered(imageFilter: filter, child: child),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      );
-    },
-  );
+  // A region filter needs clean and processed pixels of the same frame.
+  // Keep one media owner while the exact composite renders that blend.
+  return child;
 }
 
 Widget _buildComposedMediaPreview({
@@ -870,6 +824,13 @@ class VideoPreviewPanel extends ConsumerStatefulWidget {
   /// Mobile callers retain the legacy touch presentation by default.
   final bool desktopMode;
 
+  @visibleForTesting
+  final PreviewAudioMixPlan? Function(EditorTimeline)? previewAudioPlanner;
+
+  @visibleForTesting
+  final Future<PreviewCompositeResult> Function(PreviewCompositePlan)?
+  previewCompositeRenderer;
+
   const VideoPreviewPanel({
     super.key,
     required this.videoPath,
@@ -877,6 +838,8 @@ class VideoPreviewPanel extends ConsumerStatefulWidget {
     this.onFullscreenToggle,
     this.isFullscreen = false,
     this.desktopMode = false,
+    this.previewCompositeRenderer,
+    this.previewAudioPlanner,
   });
 
   @override
@@ -936,6 +899,7 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
   String? _previewAudioMixError;
   PreviewAudioMixResult? _previewAudioMixResult;
   EditorTimeline? _previewAudioPlanTimeline;
+  bool _previewAudioPlanLiveEditPending = false;
   int? _previewAudioPlanEditRevision;
   String? _previewAudioPlanProjectId;
   String? _previewAudioMixFailureFingerprint;
@@ -961,7 +925,6 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
   final PreviewPerformanceMonitor _performanceMonitor =
       PreviewPerformanceMonitor(enabled: false);
   bool _showPerformanceDiagnostics = false;
-  double _desktopViewerZoom = 1.0;
   EditorTimeline? _cachedCaptionTimeline;
   List<SubtitleEntry>? _cachedCaptionEntries;
   List<SubtitleEntry> _effectiveCaptionCache = const [];
@@ -990,9 +953,27 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
         (editRevision == null || editRevision == _cachedPreviewEditRevision)) {
       return;
     }
+    final previousTimeline = _cachedPreviewTimeline;
+    final previousRevision = _cachedPreviewEditRevision;
+    final previousLanes = {
+      for (final lane in [
+        ..._cachedBaseVideoLanes,
+        ..._cachedOverlayLanes,
+        ..._cachedTextLanes,
+        ..._cachedAudioLanes,
+      ])
+        lane.track.id: lane,
+    };
+    if (!identical(previousTimeline?.assets, timeline.assets)) {
+      _cachedAssetsById = {
+        for (final asset in timeline.assets) asset.id: asset,
+      };
+      _cachedFileAvailability.clear();
+    } else if (editRevision != null && editRevision != previousRevision) {
+      _cachedFileAvailability.clear();
+    }
     _cachedPreviewTimeline = timeline;
-    _cachedPreviewEditRevision = editRevision;
-    _cachedAssetsById = {for (final asset in timeline.assets) asset.id: asset};
+    _cachedPreviewEditRevision = editRevision ?? previousRevision;
     final baseVideoLanes = <_PreviewTrackLane>[];
     final overlayLanes = <_PreviewTrackLane>[];
     final textLanes = <_PreviewTrackLane>[];
@@ -1003,11 +984,13 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
       trackIndex++
     ) {
       final track = timeline.tracks[trackIndex];
-      final clips =
-          track.clips
-              .where((clip) => clip.enabled && clip.endTime > clip.startTime)
-              .toList(growable: false)
-            ..sort((a, b) => a.startTime.compareTo(b.startTime));
+      final previousLane = previousLanes[track.id];
+      final clips = identical(previousLane?.track, track)
+          ? previousLane!.clips
+          : (track.clips
+                .where((clip) => clip.enabled && clip.endTime > clip.startTime)
+                .toList(growable: false)
+              ..sort((a, b) => a.startTime.compareTo(b.startTime)));
       if (clips.isEmpty) continue;
       final lane = _PreviewTrackLane(
         trackIndex: trackIndex,
@@ -1032,8 +1015,8 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
     _cachedTextLanes = textLanes;
     _cachedAudioLanes = audioLanes;
     _cachedHasSoloMediaTrack = previewHasSoloMediaTrackForTesting(timeline);
-    _cachedFileAvailability.clear();
     _cachedDuckingIntervals.clear();
+    if (editRevision == null || editRevision == previousRevision) return;
     final liveMediaClipIds = timeline.tracks
         .expand((track) => track.clips)
         .where(
@@ -1076,17 +1059,38 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
         _previewAudioPlanTimeline != null &&
         _previewAudioPlanEditRevision == editRevision &&
         _previewAudioPlanProjectId == projectId;
-    if (samePlanRevision && identical(_previewAudioPlanTimeline, timeline)) {
+    if (samePlanRevision &&
+        isTimelineGestureEditing &&
+        !identical(_previewAudioPlanTimeline, timeline)) {
+      if (!_previewAudioPlanLiveEditPending) {
+        _previewAudioPlanLiveEditPending = true;
+        _previewAudioMixDebounce?.cancel();
+        _plannedPreviewAudioMixFingerprint = null;
+        final generation = ++_previewAudioMixGeneration;
+        if (_previewAudioMixController != null || _previewAudioMixBuilding) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) unawaited(_clearPreviewAudioMix(generation));
+          });
+        }
+      }
       return;
     }
+    if (samePlanRevision &&
+        !_previewAudioPlanLiveEditPending &&
+        identical(_previewAudioPlanTimeline, timeline)) {
+      return;
+    }
+    _previewAudioPlanLiveEditPending = false;
     _previewAudioPlanTimeline = timeline;
     _previewAudioPlanEditRevision = editRevision;
     _previewAudioPlanProjectId = projectId;
-    final plan = TimelinePreviewAudioService.buildPlan(
-      timeline: timeline,
-      legacyVideoPath: widget.videoPath,
-      fileExists: _cachedFileExists,
-    );
+    final plan = widget.previewAudioPlanner != null
+        ? widget.previewAudioPlanner!(timeline)
+        : TimelinePreviewAudioService.buildPlan(
+            timeline: timeline,
+            legacyVideoPath: widget.videoPath,
+            fileExists: _cachedFileExists,
+          );
     if (plan == null) {
       _plannedPreviewAudioMixFingerprint = null;
       _previewAudioMixFailureFingerprint = null;
@@ -1564,18 +1568,6 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
     int waitCount,
   ) {
     if (!mounted || generation != _previewCompositeGeneration) return;
-    if (_playRequested) {
-      if (!_previewCompositeQueued || _previewCompositeBuilding) {
-        setState(() {
-          _previewCompositeQueued = true;
-          _previewCompositeBuilding = false;
-        });
-      }
-      _previewCompositeDebounce = Timer(const Duration(milliseconds: 750), () {
-        _renderPreviewCompositeWhenReady(plan, generation, waitCount);
-      });
-      return;
-    }
     final waitingForAudio =
         _plannedPreviewAudioMixFingerprint != null &&
         !_hasRenderedPreviewAudioMix &&
@@ -1600,7 +1592,10 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
       _previewCompositeError = null;
     });
     try {
-      final result = await TimelinePreviewCompositeService.ensureRendered(plan);
+      final render =
+          widget.previewCompositeRenderer ??
+          TimelinePreviewCompositeService.ensureRendered;
+      final result = await render(plan);
       if (!mounted || generation != _previewCompositeGeneration) return;
       setState(() {
         _previewCompositeResult = result;
@@ -2056,12 +2051,6 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
         urgent: true,
       );
     } else {
-      final previewCompositeFingerprint = _plannedPreviewCompositeFingerprint;
-      if (_previewCompositeBuilding && previewCompositeFingerprint != null) {
-        unawaited(
-          TimelinePreviewCompositeService.cancel(previewCompositeFingerprint),
-        );
-      }
       final startPosition = playback.position >= playback.duration
           ? Duration.zero
           : playback.position;
@@ -3373,13 +3362,6 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
     ref.read(editorProvider.notifier).cancelTimelineGestureEdit();
   }
 
-  void _setDesktopViewerZoom(double zoom) {
-    if (!widget.desktopMode) return;
-    final next = zoom.clamp(0.5, 2.5).toDouble();
-    if ((next - _desktopViewerZoom).abs() < 0.001) return;
-    setState(() => _desktopViewerZoom = next);
-  }
-
   bool _hasSoloMediaTrack(EditorTimeline timeline) {
     _ensurePreviewCaches(timeline);
     return _cachedHasSoloMediaTrack;
@@ -3417,7 +3399,9 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
       );
     }
     child = _applyVignettePreview(child, clip.colorAdjustments);
-    child = _applyChromaKeyPreview(child, clip);
+    // Chroma key requires an RGB-distance operation; the exact composite
+    // applies the same FFmpeg colorkey as export. Keep source colors intact
+    // in the live fallback while that render is pending.
     child = _applyBlurPreview(child, _resolvedBlurAt(clip, playbackPosition));
     if (timeline == null) {
       return _applyEditorEffectStackPreview(
@@ -3444,313 +3428,10 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
     EditorEffectStack stack,
     Duration time,
   ) {
-    var effected = child;
-    for (final effect in stack.effects) {
-      if (!effect.enabled || effect.intensity <= 0.0001) continue;
-      final before = effected;
-      double value(String name, [double fallback = 0]) {
-        return effect.parameterAt(name, time, fallback: fallback);
-      }
-
-      final amount = value('amount', 1).clamp(0.0, 1.0).toDouble();
-      final radius = value('radius', 12).clamp(0.0, 80.0).toDouble();
-      effected = switch (effect.type) {
-        EditorEffectType.gaussianBlur => ImageFiltered(
-          imageFilter: ui.ImageFilter.blur(
-            sigmaX: radius,
-            sigmaY: radius,
-            tileMode: TileMode.clamp,
-          ),
-          child: effected,
-        ),
-        EditorEffectType.directionalBlur => () {
-          final angle = value('angle') * math.pi / 180;
-          return ImageFiltered(
-            imageFilter: ui.ImageFilter.blur(
-              sigmaX: (radius * math.cos(angle)).abs(),
-              sigmaY: (radius * math.sin(angle)).abs(),
-              tileMode: TileMode.clamp,
-            ),
-            child: effected,
-          );
-        }(),
-        EditorEffectType.motionBlur => ImageFiltered(
-          imageFilter: ui.ImageFilter.blur(
-            sigmaX: amount * 10,
-            sigmaY: amount * 10,
-            tileMode: TileMode.clamp,
-          ),
-          child: effected,
-        ),
-        EditorEffectType.glow ||
-        EditorEffectType.bloom ||
-        EditorEffectType.cinematicGlow ||
-        EditorEffectType.flare ||
-        EditorEffectType.glare ||
-        EditorEffectType.bokeh ||
-        EditorEffectType.lightLeak ||
-        EditorEffectType.prism => Stack(
-          fit: StackFit.passthrough,
-          children: [
-            Opacity(
-              opacity: (amount * 0.7).clamp(0.0, 0.8),
-              child: ImageFiltered(
-                imageFilter: ui.ImageFilter.blur(
-                  sigmaX: radius.clamp(2.0, 80.0),
-                  sigmaY: radius.clamp(2.0, 80.0),
-                ),
-                child: effected,
-              ),
-            ),
-            effected,
-          ],
-        ),
-        EditorEffectType.vignette => _applyVignettePreview(
-          effected,
-          ClipColorAdjustments(vignette: amount),
-        ),
-        EditorEffectType.grain || EditorEffectType.noise => Stack(
-          fit: StackFit.passthrough,
-          children: [
-            effected,
-            IgnorePointer(
-              child: ColoredBox(
-                color: Colors.white.withValues(alpha: amount * 0.08),
-              ),
-            ),
-          ],
-        ),
-        EditorEffectType.scanLines || EditorEffectType.crt => Stack(
-          fit: StackFit.passthrough,
-          children: [
-            effected,
-            IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    tileMode: TileMode.repeated,
-                    colors: [
-                      Colors.transparent,
-                      Colors.black.withValues(alpha: amount * 0.28),
-                      Colors.transparent,
-                    ],
-                    stops: const [0, 0.45, 1],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-        EditorEffectType.vhs || EditorEffectType.glitch => ColorFiltered(
-          colorFilter: ColorFilter.matrix([
-            1,
-            0,
-            0,
-            0,
-            amount * 12,
-            0,
-            1,
-            0,
-            0,
-            0,
-            0,
-            0,
-            1,
-            0,
-            -amount * 12,
-            0,
-            0,
-            0,
-            1,
-            0,
-          ]),
-          child: effected,
-        ),
-        EditorEffectType.shake => Transform.translate(
-          offset: Offset(
-            math.sin(time.inMilliseconds / 70) * amount * 6,
-            math.cos(time.inMilliseconds / 53) * amount * 6,
-          ),
-          child: effected,
-        ),
-        EditorEffectType.lensDistortion ||
-        EditorEffectType.fisheye ||
-        EditorEffectType.warp ||
-        EditorEffectType.ripple ||
-        EditorEffectType.wave => Transform.scale(
-          scale: 1 + amount * 0.04,
-          child: effected,
-        ),
-        EditorEffectType.dropShadow ||
-        EditorEffectType.outline ||
-        EditorEffectType.stroke => DecoratedBox(
-          decoration: BoxDecoration(
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: amount * 0.75),
-                blurRadius: value('blur', 10),
-                offset: Offset(value('offsetX', 4), value('offsetY', 4)),
-              ),
-            ],
-          ),
-          child: effected,
-        ),
-        EditorEffectType.reflection => Opacity(
-          opacity: (1 - amount * 0.18).clamp(0.0, 1.0),
-          child: effected,
-        ),
-        EditorEffectType.posterize ||
-        EditorEffectType.emboss ||
-        EditorEffectType.edgeDetection ||
-        EditorEffectType.halftone ||
-        EditorEffectType.comic ||
-        EditorEffectType.sketch ||
-        EditorEffectType.stylized ||
-        EditorEffectType.pixelate ||
-        EditorEffectType.mosaic ||
-        EditorEffectType.sharpen ||
-        EditorEffectType.chromaticAberration ||
-        EditorEffectType.rgbSplit => ColorFiltered(
-          colorFilter: ColorFilter.matrix([
-            1 + amount * 0.18,
-            0,
-            0,
-            0,
-            0,
-            0,
-            1 + amount * 0.18,
-            0,
-            0,
-            0,
-            0,
-            0,
-            1 + amount * 0.18,
-            0,
-            0,
-            0,
-            0,
-            0,
-            1,
-            0,
-          ]),
-          child: effected,
-        ),
-        EditorEffectType.colorGrade => ColorFiltered(
-          colorFilter: ColorFilter.matrix(
-            _colorMatrixForAdjustments(
-              ClipColorAdjustments(
-                brightness: value('brightness'),
-                contrast: value('contrast', 1),
-                saturation: value('saturation', 1),
-              ),
-            ),
-          ),
-          child: effected,
-        ),
-        EditorEffectType.lut => ColorFiltered(
-          colorFilter: ColorFilter.matrix([
-            1,
-            0,
-            0,
-            0,
-            amount * 8,
-            0,
-            1,
-            0,
-            0,
-            amount * 4,
-            0,
-            0,
-            1,
-            0,
-            -amount * 6,
-            0,
-            0,
-            0,
-            1,
-            0,
-          ]),
-          child: effected,
-        ),
-        EditorEffectType.equalizer ||
-        EditorEffectType.compressor ||
-        EditorEffectType.limiter ||
-        EditorEffectType.noiseGate ||
-        EditorEffectType.deEsser ||
-        EditorEffectType.noiseReduction ||
-        EditorEffectType.humReduction ||
-        EditorEffectType.hissReduction ||
-        EditorEffectType.windReduction ||
-        EditorEffectType.clickRemoval ||
-        EditorEffectType.declip ||
-        EditorEffectType.dialogueEnhance ||
-        EditorEffectType.deReverb ||
-        EditorEffectType.reverb ||
-        EditorEffectType.delay ||
-        EditorEffectType.distortion ||
-        EditorEffectType.pitch ||
-        EditorEffectType.timeStretch => effected,
-      };
-      final mask = effect.mask;
-      if (mask != null) {
-        effected = _applyMaskedEffectPreview(
-          before,
-          effected,
-          mask.resolvedAt(time),
-          key: effect.id,
-          opacity: effect.intensity,
-        );
-      } else if (effect.intensity < 0.999) {
-        effected = Stack(
-          fit: StackFit.expand,
-          children: [
-            before,
-            Opacity(opacity: effect.intensity, child: effected),
-          ],
-        );
-      }
-    }
-    return effected;
-  }
-
-  Widget _applyMaskedEffectPreview(
-    Widget original,
-    Widget effected,
-    EditorEffectMask mask, {
-    required String key,
-    required double opacity,
-  }) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (!constraints.hasBoundedWidth || !constraints.hasBoundedHeight) {
-          return effected;
-        }
-        final mixedEffect = opacity >= 0.999
-            ? effected
-            : Stack(
-                fit: StackFit.expand,
-                children: [
-                  original,
-                  Opacity(opacity: opacity.clamp(0.0, 1.0), child: effected),
-                ],
-              );
-        return Stack(
-          key: ValueKey('masked_effect_$key'),
-          fit: StackFit.expand,
-          children: [
-            mask.inverted ? mixedEffect : original,
-            ClipPath(
-              clipper: _EditorEffectMaskClipper(mask),
-              child: mask.inverted
-                  ? original
-                  : Opacity(opacity: opacity.clamp(0.0, 1.0), child: effected),
-            ),
-          ],
-        );
-      },
-    );
+    // Visual stacks use the export graph in the exact composite. Keeping the
+    // original pixels while it prepares avoids invented effect semantics and
+    // gives every GIF/video one owner. The canvas shows the render status.
+    return child;
   }
 
   Widget _buildOverlayAsset(
@@ -4861,67 +4542,6 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
     );
   }
 
-  Widget _applyChromaKeyPreview(Widget child, TimelineClip clip) {
-    if (!clip.chromaKeyEnabled) return child;
-    final argb = clip.chromaKeyColor.toARGB32();
-    final red = ((argb >> 16) & 0xff).toDouble();
-    final green = ((argb >> 8) & 0xff).toDouble();
-    final blue = (argb & 0xff).toDouble();
-    final mean = (red + green + blue) / 3;
-    var redWeight = red - mean;
-    var greenWeight = green - mean;
-    var blueWeight = blue - mean;
-    final chromaMagnitude =
-        redWeight.abs() + greenWeight.abs() + blueWeight.abs();
-
-    if (chromaMagnitude < 1) {
-      // Achromatic keys use luminance distance; chromatic keys use their
-      // direction away from neutral gray. A color matrix cannot calculate a
-      // true RGB-radius key, but this gives stable, immediate alpha feedback
-      // while FFmpeg performs the exact radial key during export.
-      final direction = mean >= 127.5 ? 1.0 : -1.0;
-      redWeight = 0.2126 * direction;
-      greenWeight = 0.7152 * direction;
-      blueWeight = 0.0722 * direction;
-    } else {
-      redWeight /= chromaMagnitude;
-      greenWeight /= chromaMagnitude;
-      blueWeight /= chromaMagnitude;
-    }
-
-    final keyProjection =
-        redWeight * red + greenWeight * green + blueWeight * blue;
-    final similarity = clip.chromaKeySimilarity.clamp(0.01, 1.0).toDouble();
-    const softness = 0.08;
-    const alphaGain = 1 / softness;
-    final alphaOffset = alphaGain * (keyProjection - similarity * 255) - 255;
-    return ColorFiltered(
-      colorFilter: ColorFilter.matrix([
-        1,
-        0,
-        0,
-        0,
-        0,
-        0,
-        1,
-        0,
-        0,
-        0,
-        0,
-        0,
-        1,
-        0,
-        0,
-        -alphaGain * redWeight,
-        -alphaGain * greenWeight,
-        -alphaGain * blueWeight,
-        1,
-        alphaOffset,
-      ]),
-      child: child,
-    );
-  }
-
   Widget _applyBlurPreview(Widget child, ClipBlurSettings blur) {
     return buildBlurredMediaPreviewForTesting(child: child, blur: blur);
   }
@@ -5077,11 +4697,18 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
     _fallbackAudioBusGain = previewFallbackMixBusGainForTesting(
       fallbackAudioVoiceCount,
     );
-    final activeVisualDecoderCount =
-        TimelinePreviewCompositeService.activeVisualDecoderCount(
-          editorState.timeline,
-          playbackState.position,
-        );
+    var activeVisualDecoderCount = 0;
+    for (final lane in [..._cachedBaseVideoLanes, ..._cachedOverlayLanes]) {
+      final clip = lane.activeAt(playbackState.position);
+      if (clip != null &&
+          lane.track.acceptsClip(clip) &&
+          TimelinePreviewCompositeService.clipUsesContinuousDecoder(
+            editorState.timeline,
+            clip,
+          )) {
+        activeVisualDecoderCount++;
+      }
+    }
     final livePreviewDecoderClipIds = _usesRenderedPreviewComposite
         ? null
         : _livePreviewDecoderClipIds(
@@ -5259,6 +4886,36 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
                                   _performanceMonitor.resetCounters();
                                   setState(() {});
                                 },
+                              ),
+                            ),
+                          if (!_usesRenderedPreviewComposite &&
+                              (_plannedPreviewCompositeFingerprint != null ||
+                                  _previewCompositeError != null))
+                            Positioned(
+                              key: const ValueKey('preview-composite-status'),
+                              left: 10,
+                              bottom: 10,
+                              child: IgnorePointer(
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: kBackground.withValues(alpha: 0.9),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(9),
+                                    child: Text(
+                                      _previewCompositeError != null
+                                          ? 'Complete preview unavailable'
+                                          : _previewCompositeLiveEditPending
+                                          ? 'Preview updates when this edit finishes'
+                                          : 'Rendering complete preview…',
+                                      style: const TextStyle(
+                                        color: kTextPrimary,
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
                           if (_previewAudioMixError != null)
@@ -8188,61 +7845,6 @@ Duration _previewSourcePosition(
   return clip.sourceStartTime + Duration(milliseconds: reversedOffsetMs);
 }
 
-class _EditorEffectMaskClipper extends CustomClipper<Path> {
-  final EditorEffectMask mask;
-
-  const _EditorEffectMaskClipper(this.mask);
-
-  @override
-  Path getClip(Size size) {
-    switch (mask.shape) {
-      case EditorEffectMaskShape.rectangle:
-        return Path()..addRect(
-          Rect.fromLTWH(
-            size.width * mask.safeX,
-            size.height * mask.safeY,
-            size.width * mask.safeWidth,
-            size.height * mask.safeHeight,
-          ),
-        );
-      case EditorEffectMaskShape.ellipse:
-        return Path()..addOval(
-          Rect.fromLTWH(
-            size.width * mask.safeX,
-            size.height * mask.safeY,
-            size.width * mask.safeWidth,
-            size.height * mask.safeHeight,
-          ),
-        );
-      case EditorEffectMaskShape.freeform:
-        final points = mask.safePoints;
-        if (points.length < 3) {
-          return Path()..addRect(
-            Rect.fromLTWH(
-              size.width * mask.safeX,
-              size.height * mask.safeY,
-              size.width * mask.safeWidth,
-              size.height * mask.safeHeight,
-            ),
-          );
-        }
-        return Path()..addPolygon(
-          points
-              .map(
-                (point) => Offset(size.width * point.x, size.height * point.y),
-              )
-              .toList(),
-          true,
-        );
-    }
-  }
-
-  @override
-  bool shouldReclip(covariant _EditorEffectMaskClipper oldClipper) {
-    return oldClipper.mask != mask;
-  }
-}
-
 class _CanvasBoundLayer extends StatelessWidget {
   final double aspectRatio;
   final Widget child;
@@ -8363,7 +7965,6 @@ class _OverlayTransformBox extends StatelessWidget {
   Widget build(BuildContext context) {
     return PreviewTransformControls(
       key: key,
-      child: child,
       isSelected: isSelected,
       interactionEnabled: interactionEnabled,
       desktopMode: desktopMode,
@@ -8380,6 +7981,7 @@ class _OverlayTransformBox extends StatelessWidget {
       onGestureCancel: onGestureCancel,
       onScaleFactorUpdate: onScaleFactorUpdate,
       onRotationUpdate: onRotationUpdate,
+      child: child,
     );
   }
 }

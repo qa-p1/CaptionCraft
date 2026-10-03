@@ -1,13 +1,14 @@
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new/return_code.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
 import '../../features/editor/models/editor_effect_models.dart';
 import 'ffmpeg_service.dart';
+import 'ffmpeg_operation.dart';
+import 'ffmpeg_filter_escape.dart';
 
 class MaskTrackingResult {
   final List<EditorMaskTrackingKeyframe> keyframes;
@@ -32,11 +33,15 @@ class MaskTrackingService {
     required bool reversed,
     required EditorEffectMask initialMask,
     void Function(double progress)? onProgress,
+    FFmpegOperation? operation,
   }) async {
+    final owner = operation ?? FFmpegOperation();
+    owner.checkCancelled();
     if (timelineDuration <= Duration.zero || sourceDuration <= Duration.zero) {
       throw ArgumentError('The tracking range is empty.');
     }
     final mediaInfo = await FFmpegService.getMediaInfo(sourcePath);
+    owner.checkCancelled();
     final width = (mediaInfo['width'] as int?) ?? 0;
     final height = (mediaInfo['height'] as int?) ?? 0;
     if (width <= 0 || height <= 0) {
@@ -72,7 +77,7 @@ class MaskTrackingService {
           reversed: reversed,
         ),
       ];
-      final templateSession = await FFmpegKit.executeWithArguments([
+      final templateSession = await owner.execute([
         '-hide_banner',
         '-y',
         '-i',
@@ -84,6 +89,7 @@ class MaskTrackingService {
         '1',
         objectPath,
       ]);
+      owner.checkCancelled();
       final templateCode = await templateSession.getReturnCode();
       if (!ReturnCode.isSuccess(templateCode) ||
           !await File(objectPath).exists()) {
@@ -106,7 +112,7 @@ class MaskTrackingService {
         metadataPath: metadataPath,
       );
       onProgress?.call(0.08);
-      final trackingSession = await FFmpegKit.executeWithArguments([
+      final trackingSession = await owner.execute([
         '-hide_banner',
         '-y',
         '-i',
@@ -118,6 +124,7 @@ class MaskTrackingService {
         'null',
         '-',
       ]);
+      owner.checkCancelled();
       final trackingCode = await trackingSession.getReturnCode();
       if (!ReturnCode.isSuccess(trackingCode)) {
         final logs = await trackingSession.getAllLogsAsString();
@@ -127,6 +134,7 @@ class MaskTrackingService {
       if (!await File(metadataPath).exists()) {
         throw Exception('No tracking samples were produced.');
       }
+      owner.checkCancelled();
       final samples = parseMetadataForTesting(
         await File(metadataPath).readAsString(),
       );
@@ -298,8 +306,8 @@ class MaskTrackingService {
       ),
       'fps=${_number(sampleRate.clamp(1.0, 60.0))}',
       'format=gray',
-      "find_rect=object='$escapedObject':threshold=0.18:mipmaps=3",
-      "metadata=mode=print:file='$escapedMetadata'",
+      'find_rect=object=$escapedObject:threshold=0.18:mipmaps=3',
+      'metadata=mode=print:file=$escapedMetadata',
     ].join(',');
   }
 
@@ -326,6 +334,7 @@ class MaskTrackingService {
     return trimmed.isEmpty || trimmed == '-' ? '0' : trimmed;
   }
 
-  static String _escapeFilterPath(String value) =>
-      value.replaceAll('\\', '/').replaceAll(':', r'\:').replaceAll("'", r"\'");
+  static String _escapeFilterPath(String value) => escapeFfmpegFilterValue(
+    Platform.isWindows ? value.replaceAll(r'\', '/') : value,
+  );
 }

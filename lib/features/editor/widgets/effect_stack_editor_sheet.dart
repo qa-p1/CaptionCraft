@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -10,6 +11,7 @@ import 'package:path/path.dart' as path;
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/effect_preset_library_service.dart';
 import '../../../core/utils/mask_tracking_service.dart';
+import '../../../core/utils/ffmpeg_operation.dart';
 import '../../../core/utils/media_import_service.dart';
 import '../../../shared/widgets/app_surface.dart';
 import '../models/editor_effect_models.dart';
@@ -18,6 +20,36 @@ import '../models/timeline_models.dart';
 import '../providers/editor_provider.dart';
 import '../providers/playback_provider.dart';
 import 'resizable_editor_sheet.dart';
+
+bool _sameTrackingInput(EditorEffectMask first, EditorEffectMask second) {
+  Map<String, dynamic> input(EditorEffectMask mask) => mask.toJson()
+    ..remove('feather')
+    ..remove('inverted');
+  return jsonEncode(input(first)) == jsonEncode(input(second));
+}
+
+@visibleForTesting
+EditorEffectMask? mergeTrackedMaskResult({
+  required EditorEffectMask initialMask,
+  required EditorEffectMask? currentMask,
+  required MaskTrackingResult result,
+  required Duration timelineOffset,
+  required String clipId,
+}) {
+  if (currentMask == null || !_sameTrackingInput(initialMask, currentMask)) {
+    return null;
+  }
+  return currentMask.copyWith(
+    trackingEnabled: true,
+    trackingTargetId: clipId,
+    trackingKeyframes: [
+      ...currentMask.trackingKeyframes.where(
+        (frame) => frame.time < timelineOffset,
+      ),
+      ...result.keyframes,
+    ],
+  );
+}
 
 @immutable
 class EffectStackTargetOption {
@@ -59,6 +91,7 @@ class _EffectStackEditorSheetState
   String? _expandedEffectId;
   bool _clipboardAvailable = false;
   final Set<String> _trackingEffectIds = <String>{};
+  final Map<String, FFmpegOperation> _trackingOperations = {};
   final EffectPresetLibraryService _presetLibrary =
       EffectPresetLibraryService();
   List<EditorEffectPreset> _globalPresets = const [];
@@ -274,7 +307,7 @@ class _EffectStackEditorSheetState
                     padding: const EdgeInsets.fromLTRB(12, 10, 12, 24),
                     buildDefaultDragHandles: false,
                     itemCount: domainStack.effects.length,
-                    onReorder: (oldIndex, newIndex) =>
+                    onReorderItem: (oldIndex, newIndex) =>
                         _reorderDomainEffects(oldIndex, newIndex),
                     itemBuilder: (context, index) {
                       final effect = domainStack.effects[index];
@@ -553,27 +586,30 @@ class _EffectStackEditorSheetState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
-            dense: true,
-            title: const Text(
-              'Selective mask',
-              style: TextStyle(
-                color: kTextPrimary,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
+          Material(
+            color: Colors.transparent,
+            child: SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: const Text(
+                'Selective mask',
+                style: TextStyle(
+                  color: kTextPrimary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
-            subtitle: const Text(
-              'Limit this effect to part of the frame',
-              style: TextStyle(color: kTextSecondary, fontSize: 9),
-            ),
-            value: mask != null,
-            onChanged: (enabled) => _updateEffect(
-              effect.id,
-              (current) => enabled
-                  ? current.copyWith(mask: const EditorEffectMask())
-                  : current.copyWith(clearMask: true),
+              subtitle: const Text(
+                'Limit this effect to part of the frame',
+                style: TextStyle(color: kTextSecondary, fontSize: 9),
+              ),
+              value: mask != null,
+              onChanged: (enabled) => _updateEffect(
+                effect.id,
+                (current) => enabled
+                    ? current.copyWith(mask: const EditorEffectMask())
+                    : current.copyWith(clearMask: true),
+              ),
             ),
           ),
           if (mask != null) ...[
@@ -668,16 +704,19 @@ class _EffectStackEditorSheetState
             ) {
               return mask.copyWith(feather: value);
             }),
-            SwitchListTile.adaptive(
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              title: const Text(
-                'Invert mask',
-                style: TextStyle(color: kTextPrimary, fontSize: 11),
+            Material(
+              color: Colors.transparent,
+              child: SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text(
+                  'Invert mask',
+                  style: TextStyle(color: kTextPrimary, fontSize: 11),
+                ),
+                value: mask.inverted,
+                onChanged: (value) =>
+                    _updateMask(effect.id, mask.copyWith(inverted: value)),
               ),
-              value: mask.inverted,
-              onChanged: (value) =>
-                  _updateMask(effect.id, mask.copyWith(inverted: value)),
             ),
             const SizedBox(height: 4),
             SizedBox(
@@ -768,7 +807,7 @@ class _EffectStackEditorSheetState
                 .where((effect) => effect.domain == widget.domain)
                 .toList();
             if (oldIndex < 0 || oldIndex >= reordered.length) return current;
-            final adjusted = newIndex > oldIndex ? newIndex - 1 : newIndex;
+            final adjusted = newIndex;
             if (adjusted < 0 ||
                 adjusted >= reordered.length ||
                 adjusted == oldIndex) {
@@ -805,7 +844,17 @@ class _EffectStackEditorSheetState
           scope: _target.scope,
           targetId: _target.targetId,
           effectId: effectId,
-          mapper: mapper,
+          mapper: (current) {
+            final next = mapper(current);
+            final currentMask = current.mask;
+            if (currentMask != null &&
+                (next.mask == null ||
+                    !_sameTrackingInput(currentMask, next.mask!))) {
+              final operation = _trackingOperations[effectId];
+              if (operation != null) unawaited(operation.cancel());
+            }
+            return next;
+          },
         );
   }
 
@@ -813,71 +862,85 @@ class _EffectStackEditorSheetState
     _updateEffect(effectId, (effect) => effect.copyWith(mask: mask));
   }
 
+  @override
+  void dispose() {
+    for (final operation in _trackingOperations.values) {
+      unawaited(operation.cancel());
+    }
+    _trackingOperations.clear();
+    super.dispose();
+  }
+
   Future<void> _trackMaskForward(EditorEffect effect) async {
     final mask = effect.mask;
-    if (mask == null) return;
-    if (_target.scope != EditorEffectScope.clip || _target.targetId == null) {
+    final target = _target;
+    if (mask == null || _trackingOperations.containsKey(effect.id)) return;
+    if (target.scope != EditorEffectScope.clip || target.targetId == null) {
       _showMessage('Object tracking starts from an individual video clip.');
       return;
     }
     final timeline = ref.read(editorProvider).timeline;
     final clip = timeline.tracks
         .expand((track) => track.clips)
-        .where((candidate) => candidate.id == _target.targetId)
+        .where((candidate) => candidate.id == target.targetId)
         .firstOrNull;
     if (clip == null || clip.type != TimelineTrackType.video) {
       _showMessage('Object tracking requires a video clip.');
       return;
     }
     final sourcePath = timeline.assetForClip(clip)?.sourcePath?.trim();
-    if (sourcePath == null ||
-        sourcePath.isEmpty ||
-        !await File(sourcePath).exists()) {
+    if (sourcePath == null || sourcePath.isEmpty) {
       _showMessage('The video source is unavailable for tracking.');
       return;
     }
-    final playhead = ref.read(playbackProvider).position;
-    final relativeUs = (playhead - clip.startTime).inMicroseconds
-        .clamp(0, clip.duration.inMicroseconds)
-        .toInt();
-    final remainingUs = clip.duration.inMicroseconds - relativeUs;
-    if (remainingUs < const Duration(milliseconds: 200).inMicroseconds) {
-      _showMessage('Move the playhead earlier to track forward.');
-      return;
-    }
-    final rate = clip.playbackRate.clamp(0.25, 4).toDouble();
-    final declaredSpanUs = clip.sourceDuration.inMicroseconds > 0
-        ? clip.sourceDuration.inMicroseconds
-        : (clip.duration.inMicroseconds * rate).round();
-    final remainingSourceUs = math.min(
-      (remainingUs * rate).round(),
-      declaredSpanUs,
-    );
-    final sourceStartOffsetUs = clip.isReversed
-        ? math.max(
-            0,
-            declaredSpanUs - (relativeUs * rate).round() - remainingSourceUs,
-          )
-        : math.min(declaredSpanUs, (relativeUs * rate).round());
-    var trackingMask = mask;
-    if (mask.shape == EditorEffectMaskShape.freeform &&
-        mask.safePoints.length >= 3) {
-      final xs = mask.safePoints.map((point) => point.x);
-      final ys = mask.safePoints.map((point) => point.y);
-      final left = xs.reduce(math.min);
-      final top = ys.reduce(math.min);
-      final right = xs.reduce(math.max);
-      final bottom = ys.reduce(math.max);
-      trackingMask = mask.copyWith(
-        x: left,
-        y: top,
-        width: math.max(0.02, right - left),
-        height: math.max(0.02, bottom - top),
-      );
-    }
-
+    final operation = FFmpegOperation();
+    _trackingOperations[effect.id] = operation;
     setState(() => _trackingEffectIds.add(effect.id));
     try {
+      final sourceStat = await File(sourcePath).stat();
+      operation.checkCancelled();
+      if (!mounted) return;
+      if (sourceStat.type != FileSystemEntityType.file) {
+        _showMessage('The video source is unavailable for tracking.');
+        return;
+      }
+      final playhead = ref.read(playbackProvider).position;
+      final relativeUs = (playhead - clip.startTime).inMicroseconds
+          .clamp(0, clip.duration.inMicroseconds)
+          .toInt();
+      final remainingUs = clip.duration.inMicroseconds - relativeUs;
+      if (remainingUs < const Duration(milliseconds: 200).inMicroseconds) {
+        _showMessage('Move the playhead earlier to track forward.');
+        return;
+      }
+      final rate = clip.playbackRate.clamp(0.25, 4).toDouble();
+      final declaredSpanUs = clip.sourceDuration.inMicroseconds > 0
+          ? clip.sourceDuration.inMicroseconds
+          : (clip.duration.inMicroseconds * rate).round();
+      final remainingSourceUs = math.min(
+        (remainingUs * rate).round(),
+        declaredSpanUs,
+      );
+      final sourceStartOffsetUs = clip.isReversed
+          ? math.max(
+              0,
+              declaredSpanUs - (relativeUs * rate).round() - remainingSourceUs,
+            )
+          : math.min(declaredSpanUs, (relativeUs * rate).round());
+      var trackingMask = mask;
+      if (mask.shape == EditorEffectMaskShape.freeform &&
+          mask.safePoints.length >= 3) {
+        final xs = mask.safePoints.map((point) => point.x);
+        final ys = mask.safePoints.map((point) => point.y);
+        final left = xs.reduce(math.min);
+        final top = ys.reduce(math.min);
+        trackingMask = mask.copyWith(
+          x: left,
+          y: top,
+          width: math.max(0.02, xs.reduce(math.max) - left),
+          height: math.max(0.02, ys.reduce(math.max) - top),
+        );
+      }
       final result = await MaskTrackingService.trackForward(
         sourcePath: sourcePath,
         sourceStartTime:
@@ -888,30 +951,67 @@ class _EffectStackEditorSheetState
         playbackRate: rate,
         reversed: clip.isReversed,
         initialMask: trackingMask,
+        operation: operation,
       );
-      if (!mounted) return;
-      final retained = mask.trackingKeyframes
-          .where((frame) => frame.time.inMicroseconds < relativeUs)
-          .toList();
-      _updateMask(
-        effect.id,
-        trackingMask.copyWith(
-          trackingEnabled: true,
-          trackingTargetId: clip.id,
-          trackingKeyframes: [...retained, ...result.keyframes],
-        ),
-      );
+      final currentSourceStat = await File(sourcePath).stat();
+      operation.checkCancelled();
+      if (!mounted || _trackingOperations[effect.id] != operation) return;
+      final currentTimeline = ref.read(editorProvider).timeline;
+      final currentClip = currentTimeline.tracks
+          .expand((track) => track.clips)
+          .where((candidate) => candidate.id == clip.id)
+          .firstOrNull;
+      if (currentClip == null ||
+          currentTimeline.assetForClip(currentClip)?.sourcePath?.trim() !=
+              sourcePath ||
+          currentClip.assetId != clip.assetId ||
+          currentClip.startTime != clip.startTime ||
+          currentClip.endTime != clip.endTime ||
+          currentClip.sourceStartTime != clip.sourceStartTime ||
+          currentClip.sourceDuration != clip.sourceDuration ||
+          currentClip.playbackRate != clip.playbackRate ||
+          currentClip.isReversed != clip.isReversed ||
+          currentSourceStat.size != sourceStat.size ||
+          currentSourceStat.modified != sourceStat.modified) {
+        _showMessage(
+          'Tracking was discarded because the source or clip timing changed.',
+        );
+        return;
+      }
+      var applied = false;
+      ref
+          .read(editorProvider.notifier)
+          .updateEffect(
+            scope: target.scope,
+            targetId: target.targetId,
+            effectId: effect.id,
+            mapper: (current) {
+              final merged = mergeTrackedMaskResult(
+                initialMask: mask,
+                currentMask: current.mask,
+                result: result,
+                timelineOffset: Duration(microseconds: relativeUs),
+                clipId: clip.id,
+              );
+              if (merged == null) return current;
+              applied = true;
+              return current.copyWith(mask: merged);
+            },
+          );
       _showMessage(
-        'Tracked ${result.keyframes.length} samples '
-        '(${(result.averageConfidence * 100).round()}% confidence).',
+        applied
+            ? 'Tracked ${result.keyframes.length} samples '
+                  '(${(result.averageConfidence * 100).round()}% confidence).'
+            : 'Tracking was discarded because the mask changed.',
       );
     } catch (error) {
-      if (mounted) {
+      if (mounted && !operation.isCancelled) {
         _showMessage(error.toString().replaceFirst('Exception: ', ''));
       }
     } finally {
-      if (mounted) {
-        setState(() => _trackingEffectIds.remove(effect.id));
+      if (_trackingOperations[effect.id] == operation) {
+        _trackingOperations.remove(effect.id);
+        if (mounted) setState(() => _trackingEffectIds.remove(effect.id));
       }
     }
   }
@@ -1072,57 +1172,60 @@ class _EffectStackEditorSheetState
                               return AppPanel(
                                 padding: EdgeInsets.zero,
                                 color: kSurfaceElevated,
-                                child: ListTile(
-                                  leading: const CircleAvatar(
-                                    backgroundColor: kSurfaceHigh,
-                                    child: Icon(
-                                      Icons.auto_awesome_rounded,
-                                      size: 18,
-                                      color: kAccent,
+                                child: Material(
+                                  color: Colors.transparent,
+                                  child: ListTile(
+                                    leading: const CircleAvatar(
+                                      backgroundColor: kSurfaceHigh,
+                                      child: Icon(
+                                        Icons.auto_awesome_rounded,
+                                        size: 18,
+                                        color: kAccent,
+                                      ),
                                     ),
-                                  ),
-                                  title: Text(preset.name),
-                                  subtitle: Text(
-                                    '${preset.stack.effects.length} effect${preset.stack.effects.length == 1 ? '' : 's'} · '
-                                    '${globalIds.contains(preset.id) ? 'Reusable library' : 'This project'}',
-                                  ),
-                                  onTap: () {
-                                    ref
-                                        .read(editorProvider.notifier)
-                                        .applyEffectPresetValue(
-                                          preset: preset,
-                                          scope: _target.scope,
-                                          targetId: _target.targetId,
-                                          domain: widget.domain,
-                                        );
-                                    Navigator.of(context).pop();
-                                  },
-                                  trailing: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      IconButton(
-                                        tooltip: 'Export .ccfx preset',
-                                        onPressed: () async {
-                                          Navigator.of(context).pop();
-                                          await _exportPreset(preset);
-                                        },
-                                        icon: const Icon(
-                                          Icons.ios_share_rounded,
-                                          size: 18,
+                                    title: Text(preset.name),
+                                    subtitle: Text(
+                                      '${preset.stack.effects.length} effect${preset.stack.effects.length == 1 ? '' : 's'} · '
+                                      '${globalIds.contains(preset.id) ? 'Reusable library' : 'This project'}',
+                                    ),
+                                    onTap: () {
+                                      ref
+                                          .read(editorProvider.notifier)
+                                          .applyEffectPresetValue(
+                                            preset: preset,
+                                            scope: _target.scope,
+                                            targetId: _target.targetId,
+                                            domain: widget.domain,
+                                          );
+                                      Navigator.of(context).pop();
+                                    },
+                                    trailing: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        IconButton(
+                                          tooltip: 'Export .ccfx preset',
+                                          onPressed: () async {
+                                            Navigator.of(context).pop();
+                                            await _exportPreset(preset);
+                                          },
+                                          icon: const Icon(
+                                            Icons.ios_share_rounded,
+                                            size: 18,
+                                          ),
                                         ),
-                                      ),
-                                      IconButton(
-                                        tooltip: 'Delete preset',
-                                        onPressed: () async {
-                                          Navigator.of(context).pop();
-                                          await _deletePreset(preset.id);
-                                        },
-                                        icon: const Icon(
-                                          Icons.delete_outline_rounded,
-                                          size: 18,
+                                        IconButton(
+                                          tooltip: 'Delete preset',
+                                          onPressed: () async {
+                                            Navigator.of(context).pop();
+                                            await _deletePreset(preset.id);
+                                          },
+                                          icon: const Icon(
+                                            Icons.delete_outline_rounded,
+                                            size: 18,
+                                          ),
                                         ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
                                 ),
                               );
@@ -1882,12 +1985,12 @@ _EffectParameterSpec _parameterSpec(
       format = (value) => '${value.toStringAsFixed(1)}:1';
     case 'attack':
       minimum = 0.1;
-      maximum = 500;
+      maximum = type == EditorEffectType.limiter ? 80 : 500;
       divisions = 200;
       format = (value) => '${value.round()} ms';
     case 'release':
-      minimum = 10;
-      maximum = 2000;
+      minimum = type == EditorEffectType.limiter ? 1 : 10;
+      maximum = type == EditorEffectType.limiter ? 8000 : 2000;
       divisions = 199;
       format = (value) => '${value.round()} ms';
     case 'limit':

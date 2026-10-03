@@ -284,8 +284,12 @@ class PreviewTransformGeometry {
 
   static double normalizeRadians(double radians) {
     var value = radians;
-    while (value > math.pi) value -= math.pi * 2;
-    while (value < -math.pi) value += math.pi * 2;
+    while (value > math.pi) {
+      value -= math.pi * 2;
+    }
+    while (value < -math.pi) {
+      value += math.pi * 2;
+    }
     return value;
   }
 
@@ -884,14 +888,22 @@ class _PreviewInteractionSurface extends SingleChildRenderObjectWidget {
 }
 
 class _RenderPreviewInteractionSurface extends RenderProxyBox {
-  EdgeInsets hitPadding;
+  EdgeInsets _hitPadding;
+  EdgeInsets get hitPadding => _hitPadding;
+  set hitPadding(EdgeInsets value) {
+    if (_hitPadding == value) return;
+    _hitPadding = value;
+    markNeedsLayout();
+  }
+
   ValueChanged<PointerEvent> onPointerEvent;
 
   _RenderPreviewInteractionSurface({
-    required this.hitPadding,
+    required EdgeInsets hitPadding,
     required this.onPointerEvent,
     RenderBox? child,
-  }) : super(child);
+  }) : _hitPadding = hitPadding,
+       super(child);
 
   @override
   void setupParentData(RenderBox child) {
@@ -933,6 +945,25 @@ class _RenderPreviewInteractionSurface extends RenderProxyBox {
   );
 
   @override
+  void paint(PaintingContext context, Offset offset) {
+    final renderChild = child;
+    if (renderChild == null) return;
+    final parentData = renderChild.parentData! as BoxParentData;
+    context.paintChild(renderChild, offset + parentData.offset);
+  }
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) {
+    final parentData = child.parentData! as BoxParentData;
+    transform.translateByDouble(
+      parentData.offset.dx,
+      parentData.offset.dy,
+      0,
+      1,
+    );
+  }
+
+  @override
   bool hitTest(BoxHitTestResult result, {required Offset position}) {
     if (!_expandedBounds.contains(position)) return false;
     final renderChild = child;
@@ -943,7 +974,12 @@ class _RenderPreviewInteractionSurface extends RenderProxyBox {
           childPosition.dy >= 0 &&
           childPosition.dx < renderChild.size.width &&
           childPosition.dy < renderChild.size.height) {
-        renderChild.hitTest(result, position: childPosition);
+        result.addWithPaintOffset(
+          offset: parentData.offset,
+          position: position,
+          hitTest: (result, transformed) =>
+              renderChild.hitTest(result, position: transformed),
+        );
       }
     }
     result.add(BoxHitTestEntry(this, position));

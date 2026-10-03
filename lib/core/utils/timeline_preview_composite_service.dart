@@ -1,10 +1,8 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:crypto/crypto.dart';
-import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new/return_code.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -15,6 +13,7 @@ import '../../features/editor/models/subtitle_entry.dart';
 import '../../features/editor/models/subtitle_style_model.dart';
 import '../../features/editor/models/timeline_models.dart';
 import 'caption_font_service.dart';
+import 'ffmpeg_operation.dart';
 import 'subtitle_export_service.dart';
 import 'timeline_export_service.dart';
 import 'timeline_media_cache_pruner.dart';
@@ -65,7 +64,7 @@ class PreviewCompositeRenderCancelled implements Exception {
   const PreviewCompositeRenderCancelled();
 
   @override
-  String toString() => 'Optimized preview rendering was paused for playback.';
+  String toString() => 'Optimized preview rendering was cancelled.';
 }
 
 /// Renders decoder-dense or effect-heavy timelines into a cached 480p proxy.
@@ -89,7 +88,7 @@ class TimelinePreviewCompositeService {
   );
 
   static Future<void> _renderTail = Future<void>.value();
-  static final Map<String, int> _activeSessionIds = <String, int>{};
+  static final Map<String, FFmpegOperation> _activeOperations = {};
   static final Set<String> _cancelledFingerprints = <String>{};
 
   static int maximumConcurrentVisualDecoders(EditorTimeline timeline) {
@@ -341,7 +340,9 @@ class TimelinePreviewCompositeService {
     for (final track in timeline.tracks) {
       if (hasVisualEffects(track.effectStack)) return true;
       for (final clip in track.clips) {
-        if (hasVisualEffects(clip.effectStack) ||
+        if (clip.chromaKeyEnabled ||
+            hasVisualEffects(clip.effectStack) ||
+            (clip.blur.isEnabled && clip.blur.mode == ClipBlurMode.region) ||
             needsExactColorPreview(clip.colorAdjustments)) {
           return true;
         }
@@ -358,15 +359,32 @@ class TimelinePreviewCompositeService {
     return operation;
   }
 
-  /// Stops background proxy work so interactive playback keeps CPU priority.
+  /// Stops an obsolete proxy job while leaving other media operations running.
   static Future<void> cancel(String fingerprint) async {
     _cancelledFingerprints.add(fingerprint);
-    final sessionId = _activeSessionIds[fingerprint];
-    if (sessionId != null) await FFmpegKit.cancel(sessionId);
+    await _activeOperations[fingerprint]?.cancel();
   }
 
   static Future<PreviewCompositeResult> _render(
     PreviewCompositePlan plan,
+  ) async {
+    final operation = FFmpegOperation();
+    _activeOperations[plan.fingerprint] = operation;
+    try {
+      return await _renderOwned(plan, operation);
+    } on FFmpegOperationCancelled {
+      throw const PreviewCompositeRenderCancelled();
+    } finally {
+      if (_activeOperations[plan.fingerprint] == operation) {
+        _activeOperations.remove(plan.fingerprint);
+      }
+      _cancelledFingerprints.remove(plan.fingerprint);
+    }
+  }
+
+  static Future<PreviewCompositeResult> _renderOwned(
+    PreviewCompositePlan plan,
+    FFmpegOperation operation,
   ) async {
     final temporaryDirectory = await getTemporaryDirectory();
     final outputPath = p.join(
@@ -420,44 +438,22 @@ class TimelinePreviewCompositeService {
         previewMode: true,
         outputPath: partialPath,
       );
-      final completion =
-          Completer<({bool success, bool cancelled, String logs})>();
-      final session = await FFmpegKit.executeWithArgumentsAsync(arguments, (
-        completedSession,
-      ) {
-        unawaited(() async {
-          final returnCode = await completedSession.getReturnCode();
-          final logs = await completedSession.getAllLogsAsString() ?? '';
-          if (!completion.isCompleted) {
-            completion.complete((
-              success: ReturnCode.isSuccess(returnCode),
-              cancelled: ReturnCode.isCancel(returnCode),
-              logs: logs,
-            ));
-          }
-        }());
-      });
-      final sessionId = session.getSessionId();
-      if (sessionId != null) {
-        _activeSessionIds[plan.fingerprint] = sessionId;
-        if (_cancelledFingerprints.contains(plan.fingerprint)) {
-          await FFmpegKit.cancel(sessionId);
-        }
+      operation.checkCancelled();
+      final session = await operation.execute(arguments);
+      final returnCode = await session.getReturnCode();
+      final logs = await session.getAllLogsAsString() ?? '';
+      operation.checkCancelled();
+      if (ReturnCode.isCancel(returnCode) ||
+          _cancelledFingerprints.remove(plan.fingerprint)) {
+        throw const PreviewCompositeRenderCancelled();
       }
-      final completed = await completion.future;
-      _activeSessionIds.remove(plan.fingerprint);
-      final wasCancelled =
-          completed.cancelled ||
-          _cancelledFingerprints.remove(plan.fingerprint);
-      if (wasCancelled) throw const PreviewCompositeRenderCancelled();
-      if (!completed.success ||
+      if (!ReturnCode.isSuccess(returnCode) ||
           !await partial.exists() ||
           await partial.length() == 0) {
         throw StateError(
-          completed.logs.trim().isEmpty
+          logs.trim().isEmpty
               ? 'Could not render the optimized preview.'
-              : 'Could not render the optimized preview: '
-                    '${_lastLogLines(completed.logs)}',
+              : 'Could not render the optimized preview: ${_lastLogLines(logs)}',
         );
       }
       if (await output.exists()) await output.delete();
@@ -465,7 +461,6 @@ class TimelinePreviewCompositeService {
       await _pruneCache(temporaryDirectory, preservingPath: outputPath);
       return _result(plan, outputPath);
     } finally {
-      _activeSessionIds.remove(plan.fingerprint);
       _cancelledFingerprints.remove(plan.fingerprint);
       if (await partial.exists()) {
         try {

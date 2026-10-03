@@ -174,7 +174,11 @@ class CaptionFontService {
         );
       }
 
-      await FFmpegKitConfig.setFontDirectory(fontDirectory.path);
+      // Linux CLI renders receive this directory through libass's fontsdir
+      // option; the bundled native configuration belongs to other platforms.
+      if (!Platform.isLinux) {
+        await FFmpegKitConfig.setFontDirectory(fontDirectory.path);
+      }
       return CaptionFontBundle(
         directoryPath: fontDirectory.path,
         families: supportedFamilies,

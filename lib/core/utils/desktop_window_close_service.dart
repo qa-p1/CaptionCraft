@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 
 typedef DesktopWindowCloseHandler = Future<bool> Function();
 
-/// Coordinates native Windows close requests with any mounted editor.
+/// Coordinates native desktop close requests with any mounted editor.
 ///
 /// Win32 normally destroys the process as soon as the title-bar close button
 /// is pressed. The runner asks this channel for permission first so an editor
@@ -22,7 +22,8 @@ class DesktopWindowCloseService {
   static void initialize() {
     if (_initialized ||
         kIsWeb ||
-        defaultTargetPlatform != TargetPlatform.windows) {
+        (defaultTargetPlatform != TargetPlatform.windows &&
+            defaultTargetPlatform != TargetPlatform.linux)) {
       return;
     }
     _initialized = true;

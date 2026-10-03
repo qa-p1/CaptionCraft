@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
+import '../../core/utils/project_parse_diagnostics.dart';
 import '../../features/editor/models/subtitle_entry.dart';
 import '../../features/editor/models/subtitle_style_model.dart';
 import '../../features/editor/models/timeline_models.dart';
@@ -24,6 +25,7 @@ class Project {
   SubtitleStyleModel globalStyle;
   final bool isFavorite;
   final String? lastExportPath;
+  final DateTime? lastExportedAt;
   final DateTime createdAt;
   DateTime lastModifiedAt;
   final DateTime captionsModifiedAt;
@@ -44,6 +46,7 @@ class Project {
     this.globalStyle = const SubtitleStyleModel(),
     this.isFavorite = false,
     this.lastExportPath,
+    this.lastExportedAt,
     DateTime? createdAt,
     DateTime? lastModifiedAt,
     DateTime? captionsModifiedAt,
@@ -214,6 +217,9 @@ class Project {
       'globalStyle': globalStyle.toJson(),
       'isFavorite': isFavorite,
       'lastExportPath': lastExportPath,
+      'lastExportedAt': lastExportedAt == null
+          ? null
+          : Timestamp.fromDate(lastExportedAt!),
       'createdAt': Timestamp.fromDate(createdAt),
       'lastModifiedAt': Timestamp.fromDate(lastModifiedAt),
       'captionsModifiedAt': Timestamp.fromDate(captionsModifiedAt),
@@ -226,6 +232,10 @@ class Project {
     Map<String, dynamic> data, {
     String? fallbackOwnerUid,
   }) {
+    if (((data['projectSchemaVersion'] as num?)?.toInt() ?? 1) >
+        currentSchemaVersion) {
+      recordProjectParseLoss('Unsupported future project schema.');
+    }
     final subtitles = _subtitlesFromData(data);
     final globalStyle = _styleFromData(data['globalStyle']);
     final videoPath = data['videoPath'] as String? ?? '';
@@ -252,6 +262,9 @@ class Project {
       globalStyle: globalStyle,
       isFavorite: data['isFavorite'] as bool? ?? false,
       lastExportPath: data['lastExportPath'] as String?,
+      lastExportedAt: data['lastExportedAt'] == null
+          ? null
+          : _firestoreDate(data['lastExportedAt']),
       createdAt: _firestoreDate(data['createdAt']),
       lastModifiedAt: lastModifiedAt,
       captionsModifiedAt: _firestoreDate(
@@ -274,6 +287,7 @@ class Project {
       'globalStyle': globalStyle.toJson(),
       'isFavorite': isFavorite,
       'lastExportPath': lastExportPath,
+      'lastExportedAt': lastExportedAt?.toIso8601String(),
       'createdAt': createdAt.toIso8601String(),
       'lastModifiedAt': lastModifiedAt.toIso8601String(),
       'captionsModifiedAt': captionsModifiedAt.toIso8601String(),
@@ -282,6 +296,10 @@ class Project {
   }
 
   factory Project.fromJson(Map<String, dynamic> data) {
+    if (((data['projectSchemaVersion'] as num?)?.toInt() ?? 1) >
+        currentSchemaVersion) {
+      recordProjectParseLoss('Unsupported future project schema.');
+    }
     final subtitles = _subtitlesFromData(data);
     final globalStyle = _styleFromData(data['globalStyle']);
     final videoPath = data['videoPath'] as String? ?? '';
@@ -310,6 +328,9 @@ class Project {
       globalStyle: globalStyle,
       isFavorite: data['isFavorite'] as bool? ?? false,
       lastExportPath: data['lastExportPath'] as String?,
+      lastExportedAt: DateTime.tryParse(
+        data['lastExportedAt'] as String? ?? '',
+      ),
       createdAt:
           DateTime.tryParse(data['createdAt'] as String? ?? '') ??
           DateTime.now(),
@@ -331,6 +352,7 @@ class Project {
     SubtitleStyleModel? globalStyle,
     bool? isFavorite,
     String? lastExportPath,
+    DateTime? lastExportedAt,
     bool clearLastExportPath = false,
     DateTime? lastModifiedAt,
     DateTime? captionsModifiedAt,
@@ -351,6 +373,7 @@ class Project {
       lastExportPath: clearLastExportPath
           ? null
           : (lastExportPath ?? this.lastExportPath),
+      lastExportedAt: lastExportedAt ?? this.lastExportedAt,
       createdAt: createdAt,
       lastModifiedAt: lastModifiedAt ?? this.lastModifiedAt,
       captionsModifiedAt: captionsModifiedAt ?? this.captionsModifiedAt,
@@ -376,6 +399,16 @@ class Project {
         ? remote
         : local;
 
+    final remoteExportAt =
+        remote.lastExportedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+    final localExportAt =
+        local.lastExportedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+    final exportSource = remoteExportAt.isAtSameMomentAs(localExportAt)
+        ? base
+        : remoteExportAt.isAfter(localExportAt)
+        ? remote
+        : local;
+
     final resolvedOwnerUid = local.ownerUid ?? remote.ownerUid;
     // The schema follows the caption/style source because that is the part
     // whose legacy defaults require migration in the editor.
@@ -383,13 +416,18 @@ class Project {
 
     if (identical(base, captionSource) &&
         base.ownerUid == resolvedOwnerUid &&
-        base.projectSchemaVersion == resolvedSchemaVersion) {
+        base.projectSchemaVersion == resolvedSchemaVersion &&
+        base.lastExportPath == exportSource.lastExportPath &&
+        base.lastExportedAt == exportSource.lastExportedAt) {
       return base;
     }
 
     return base.copyWith(
       ownerUid: resolvedOwnerUid,
       projectSchemaVersion: resolvedSchemaVersion,
+      lastExportPath: exportSource.lastExportPath,
+      clearLastExportPath: exportSource.lastExportPath == null,
+      lastExportedAt: exportSource.lastExportedAt,
       subtitles: List<SubtitleEntry>.from(captionSource.subtitles),
       globalStyle: captionSource.globalStyle,
       timeline: base.timeline.mergeSubtitleEntries(
@@ -418,12 +456,16 @@ class Project {
           durationMs: durationMs,
         );
       } catch (_) {
+        recordProjectParseLoss('Could not restore the project timeline.');
         // Fall through to a safe single-source timeline. Keeping a project
         // editable is preferable to dropping it because one nested item is
         // from an older or partially-written schema.
       }
     }
 
+    if (value != null && value is! Map) {
+      recordProjectParseLoss('Expected a project timeline map.');
+    }
     return const EditorTimeline().syncLegacySubtitles(
       subtitles: subtitles,
       globalStyle: globalStyle,
@@ -438,13 +480,21 @@ class Project {
       final captions = data['captions'];
       value = captions is Map ? captions['entries'] : captions;
     }
-    if (value is! List) return const [];
+    if (value is! List) {
+      if (value != null) recordProjectParseLoss('Expected a subtitle list.');
+      return const [];
+    }
 
     final subtitles = <SubtitleEntry>[];
-    for (final entry in value.whereType<Map>()) {
+    for (final entry in value) {
+      if (entry is! Map) {
+        recordProjectParseLoss('Invalid item in the subtitle list.');
+        continue;
+      }
       try {
         subtitles.add(SubtitleEntry.fromJson(Map<String, dynamic>.from(entry)));
       } catch (_) {
+        recordProjectParseLoss('Could not restore a subtitle.');
         // Preserve the rest of the caption track if one cue is damaged.
       }
     }
@@ -456,8 +506,12 @@ class Project {
       try {
         return SubtitleStyleModel.fromJson(Map<String, dynamic>.from(value));
       } catch (_) {
+        recordProjectParseLoss('Could not restore the project subtitle style.');
         // Legacy or malformed style data should fall back to editor defaults.
       }
+    }
+    if (value != null && value is! Map) {
+      recordProjectParseLoss('Expected a project subtitle style map.');
     }
     return const SubtitleStyleModel();
   }
@@ -542,7 +596,20 @@ class ProjectLocalStorage {
   }
 
   /// Save a project as a local JSON file.
-  static Future<void> saveProject(Project project) async {
+  static Future<void> saveProject(Project project) =>
+      _enqueueProjectWrite(project);
+
+  /// Adds render history without promoting the captured render document over
+  /// newer editor saves. Metadata and document revisions have separate clocks.
+  static Future<void> recordExport({
+    required Project renderedProject,
+    required String outputPath,
+  }) => _enqueueProjectWrite(renderedProject, exportPath: outputPath);
+
+  static Future<void> _enqueueProjectWrite(
+    Project project, {
+    String? exportPath,
+  }) async {
     final projectId = _safeFileId(project.id);
     final previousSave = _saveQueues[projectId] ?? Future<void>.value();
     final nextSave = () async {
@@ -551,7 +618,7 @@ class ProjectLocalStorage {
       } catch (_) {
         // A later valid snapshot should still be allowed to repair the file.
       }
-      await _writeProject(project, projectId);
+      await _writeProject(project, projectId, exportPath: exportPath);
     }();
     _saveQueues[projectId] = nextSave;
 
@@ -564,14 +631,41 @@ class ProjectLocalStorage {
     }
   }
 
-  static Future<void> _writeProject(Project project, String projectId) async {
+  static Future<void> _writeProject(
+    Project project,
+    String projectId, {
+    String? exportPath,
+  }) async {
     final dir = await _projectsDir;
     final file = File(p.join(dir, '$projectId.json'));
     final temporaryFile = File('${file.path}.tmp');
     final backupFile = File('${file.path}.bak');
     final persistedProject = await _readLatestProject(file.path);
-    var projectToWrite = project;
-    if (persistedProject != null) {
+    if (persistedProject == null &&
+        (await file.exists() ||
+            await temporaryFile.exists() ||
+            await backupFile.exists())) {
+      throw StateError(
+        'Cannot overwrite a project without an intact recovery snapshot.',
+      );
+    }
+    if (exportPath != null &&
+        persistedProject != null &&
+        persistedProject.ownerUid != project.ownerUid) {
+      throw StateError('Cannot record an export for another account.');
+    }
+    if (exportPath != null &&
+        persistedProject == null &&
+        await File(p.join(dir, '$projectId.deleted')).exists()) {
+      throw StateError('Cannot record export history for a deleted project.');
+    }
+    var projectToWrite = exportPath == null
+        ? project
+        : (persistedProject ?? project).copyWith(
+            lastExportPath: exportPath,
+            lastExportedAt: DateTime.now(),
+          );
+    if (persistedProject != null && exportPath == null) {
       projectToWrite = Project.mergePersistedCopies(
         local: persistedProject,
         remote: project,
@@ -584,11 +678,15 @@ class ProjectLocalStorage {
       flush: true,
     );
 
-    if (await file.exists()) {
-      if (await backupFile.exists()) await backupFile.delete();
-      await file.copy(backupFile.path);
-      await file.delete();
+    // The primary may be damaged or missing while the selected backup or
+    // temporary candidate is intact. Preserve that document before replacing it.
+    if (persistedProject != null) {
+      await backupFile.writeAsString(
+        jsonEncode(persistedProject.toJson()),
+        flush: true,
+      );
     }
+    if (await file.exists()) await file.delete();
 
     try {
       await temporaryFile.rename(file.path);
@@ -678,11 +776,36 @@ class ProjectLocalStorage {
       }
       final dir = await _projectsDir;
       final basePath = p.join(dir, '$safeProjectId.json');
-      for (final candidate in [
+      final candidates = [
         File(basePath),
         File('$basePath.tmp'),
         File('$basePath.bak'),
-      ]) {
+      ];
+      var hasSnapshot = false;
+      var verifiedOwnership = false;
+      // Check every readable recovery copy before deleting anything. Even a
+      // damaged nested timeline can still identify its owner at the top level.
+      for (final candidate in candidates) {
+        if (!await candidate.exists()) continue;
+        hasSnapshot = true;
+        Object? data;
+        try {
+          data = jsonDecode(await candidate.readAsString());
+        } catch (_) {
+          continue;
+        }
+        if (data is! Map) continue;
+        final storedOwner = data['ownerUid'];
+        if (storedOwner != null && storedOwner != ownerUid) {
+          throw StateError('Cannot delete a project owned by another account.');
+        }
+        // Damage to an ID must never hide a still-readable foreign owner.
+        if (data['id'] is String) verifiedOwnership = true;
+      }
+      if (hasSnapshot && !verifiedOwnership) {
+        throw StateError('Cannot verify ownership of the damaged project.');
+      }
+      for (final candidate in candidates) {
         if (await candidate.exists()) await candidate.delete();
       }
       final tombstone = File(p.join(dir, '$safeProjectId.deleted'));
@@ -740,7 +863,7 @@ class ProjectLocalStorage {
   static Future<Project> _readProjectFile(File file) async {
     final content = await file.readAsString();
     final data = jsonDecode(content) as Map<String, dynamic>;
-    return Project.fromJson(data);
+    return parseIntactProjectSnapshot(() => Project.fromJson(data));
   }
 
   static Future<Project?> _readLatestProject(String basePath) async {
@@ -757,9 +880,18 @@ class ProjectLocalStorage {
         if (current == null ||
             project.lastModifiedAt.isAfter(current.lastModifiedAt) ||
             (project.lastModifiedAt.isAtSameMomentAs(current.lastModifiedAt) &&
-                project.captionsModifiedAt.isAfter(
-                  current.captionsModifiedAt,
-                ))) {
+                (project.captionsModifiedAt.isAfter(
+                      current.captionsModifiedAt,
+                    ) ||
+                    (project.captionsModifiedAt.isAtSameMomentAs(
+                          current.captionsModifiedAt,
+                        ) &&
+                        (project.lastExportedAt ??
+                                DateTime.fromMillisecondsSinceEpoch(0))
+                            .isAfter(
+                              current.lastExportedAt ??
+                                  DateTime.fromMillisecondsSinceEpoch(0),
+                            ))))) {
           latest = project;
         }
       } catch (_) {

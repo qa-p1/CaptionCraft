@@ -25,6 +25,7 @@ void main() {
     notifier.setTimeline(
       original.copyWith(canvasSettings: const CanvasSettings(showGrid: true)),
       recordHistory: false,
+      gestureUpdate: true,
     );
 
     expect(container.read(editorProvider).editRevision, 0);
@@ -79,6 +80,7 @@ void main() {
         canvasSettings: CanvasSettings(backgroundColor: Color(0xFF123456)),
       ),
       recordHistory: false,
+      gestureUpdate: true,
     );
     expect(container.read(editorProvider).canRedo, isFalse);
     notifier.cancelTimelineGestureEdit();
@@ -109,6 +111,7 @@ void main() {
     notifier.setTimeline(
       const EditorTimeline(canvasSettings: CanvasSettings(showGrid: true)),
       recordHistory: false,
+      gestureUpdate: true,
     );
     notifier.endTimelineGestureEdit();
     notifier.endTimelineGestureEdit();

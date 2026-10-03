@@ -1,13 +1,13 @@
+import 'dart:convert';
 import 'dart:io';
-import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
-import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit_config.dart';
 import 'package:ffmpeg_kit_flutter_new/ffprobe_kit.dart';
 import 'package:ffmpeg_kit_flutter_new/return_code.dart';
-import 'package:ffmpeg_kit_flutter_new/statistics.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import '../constants/groq_constants.dart';
+import 'ffmpeg_operation.dart';
+import 'ffmpeg_filter_escape.dart';
 
 /// Chunk metadata for split audio files.
 class AudioChunk {
@@ -36,7 +36,10 @@ class FFmpegService {
     Duration? startTime,
     Duration? clipDuration,
     void Function(double progress)? onProgress,
+    FFmpegOperation? operation,
   }) async {
+    final mediaOperation = operation ?? FFmpegOperation();
+    mediaOperation.checkCancelled();
     final tempDir = await getTemporaryDirectory();
     final operationId = DateTime.now().microsecondsSinceEpoch;
     final flacPath = p.join(
@@ -49,38 +52,34 @@ class FFmpegService {
         clipDuration?.inMilliseconds.toDouble() ??
         await _getMediaDurationMs(videoPath);
 
-    // Enable statistics callback for progress
-    if (onProgress != null && durationMs > 0) {
-      FFmpegKitConfig.enableStatisticsCallback((Statistics statistics) {
-        final time = statistics.getTime();
-        if (time > 0) {
-          onProgress((time / durationMs).clamp(0.0, 1.0));
-        }
-      });
-    }
+    mediaOperation.checkCancelled();
 
     // Try FLAC first (lossless, good compression for speech)
-    final session = await FFmpegKit.executeWithArguments([
-      '-y',
-      if (startTime != null) ...['-ss', _formatDurationForFfmpeg(startTime)],
-      '-i',
-      videoPath,
-      if (clipDuration != null) ...[
-        '-t',
-        _formatDurationForFfmpeg(clipDuration),
+    final session = await mediaOperation.execute(
+      [
+        '-y',
+        if (startTime != null) ...['-ss', _formatDurationForFfmpeg(startTime)],
+        '-i',
+        videoPath,
+        if (clipDuration != null) ...[
+          '-t',
+          _formatDurationForFfmpeg(clipDuration),
+        ],
+        '-vn',
+        '-ar',
+        '${GroqConstants.targetAudioSampleRate}',
+        '-ac',
+        '${GroqConstants.targetAudioChannels}',
+        '-c:a',
+        'flac',
+        flacPath,
       ],
-      '-vn',
-      '-ar',
-      '${GroqConstants.targetAudioSampleRate}',
-      '-ac',
-      '${GroqConstants.targetAudioChannels}',
-      '-c:a',
-      'flac',
-      flacPath,
-    ]);
+      expectedDuration: Duration(milliseconds: durationMs.round()),
+      onProgress: onProgress,
+    );
     final returnCode = await session.getReturnCode();
 
-    if (ReturnCode.isCancel(returnCode)) {
+    if (mediaOperation.isCancelled || ReturnCode.isCancel(returnCode)) {
       await _deleteFileBestEffort(flacPath);
       throw Exception('Audio extraction cancelled.');
     }
@@ -99,27 +98,32 @@ class FFmpegService {
       tempDir.path,
       'caption_craft_audio_$operationId.mp3',
     );
-    final mp3Session = await FFmpegKit.executeWithArguments([
-      '-y',
-      if (startTime != null) ...['-ss', _formatDurationForFfmpeg(startTime)],
-      '-i',
-      videoPath,
-      if (clipDuration != null) ...[
-        '-t',
-        _formatDurationForFfmpeg(clipDuration),
+    mediaOperation.checkCancelled();
+    final mp3Session = await mediaOperation.execute(
+      [
+        '-y',
+        if (startTime != null) ...['-ss', _formatDurationForFfmpeg(startTime)],
+        '-i',
+        videoPath,
+        if (clipDuration != null) ...[
+          '-t',
+          _formatDurationForFfmpeg(clipDuration),
+        ],
+        '-vn',
+        '-ar',
+        '${GroqConstants.targetAudioSampleRate}',
+        '-ac',
+        '${GroqConstants.targetAudioChannels}',
+        '-b:a',
+        '64k',
+        mp3Path,
       ],
-      '-vn',
-      '-ar',
-      '${GroqConstants.targetAudioSampleRate}',
-      '-ac',
-      '${GroqConstants.targetAudioChannels}',
-      '-b:a',
-      '64k',
-      mp3Path,
-    ]);
+      expectedDuration: Duration(milliseconds: durationMs.round()),
+      onProgress: onProgress,
+    );
     final mp3ReturnCode = await mp3Session.getReturnCode();
 
-    if (ReturnCode.isCancel(mp3ReturnCode)) {
+    if (mediaOperation.isCancelled || ReturnCode.isCancel(mp3ReturnCode)) {
       await _deleteFileBestEffort(mp3Path);
       throw Exception('Audio extraction cancelled.');
     }
@@ -145,8 +149,11 @@ class FFmpegService {
   /// Split audio into chunks for Groq's file size limit.
   static Future<List<AudioChunk>> chunkAudio(
     String audioPath,
-    Duration totalDuration,
-  ) async {
+    Duration totalDuration, {
+    FFmpegOperation? operation,
+  }) async {
+    final mediaOperation = operation ?? FFmpegOperation();
+    mediaOperation.checkCancelled();
     final fileSize = await File(audioPath).length();
 
     // If file is small enough, return as a single chunk
@@ -173,6 +180,12 @@ class FFmpegService {
     var index = 0;
 
     while (startSec < totalSeconds) {
+      if (mediaOperation.isCancelled) {
+        for (final chunk in chunks) {
+          await _deleteFileBestEffort(chunk.filePath);
+        }
+        mediaOperation.checkCancelled();
+      }
       final endSec = (startSec + chunkDurationSec).clamp(0, totalSeconds);
       final durationSec = endSec - startSec;
       if (durationSec <= 0) {
@@ -183,7 +196,7 @@ class FFmpegService {
         'cc_chunk_${operationId}_$index.mp3',
       );
 
-      final session = await FFmpegKit.executeWithArguments([
+      final session = await mediaOperation.execute([
         '-y',
         '-ss',
         '$startSec',
@@ -201,7 +214,7 @@ class FFmpegService {
       ]);
       final returnCode = await session.getReturnCode();
 
-      if (ReturnCode.isCancel(returnCode)) {
+      if (mediaOperation.isCancelled || ReturnCode.isCancel(returnCode)) {
         for (final createdChunk in [
           ...chunks.map((chunk) => chunk.filePath),
           chunkPath,
@@ -263,7 +276,7 @@ class FFmpegService {
       'caption_craft_waveform_${DateTime.now().microsecondsSinceEpoch}.png',
     );
 
-    final session = await FFmpegKit.executeWithArguments([
+    final session = await FFmpegOperation().execute([
       '-y',
       '-i',
       audioPath,
@@ -293,7 +306,7 @@ class FFmpegService {
       tempDir.path,
       'caption_craft_frame_${DateTime.now().microsecondsSinceEpoch}.png',
     );
-    final session = await FFmpegKit.executeWithArguments([
+    final session = await FFmpegOperation().execute([
       '-hide_banner',
       '-y',
       '-ss',
@@ -324,17 +337,11 @@ class FFmpegService {
     required String outputPath,
     String quality = 'Original',
     void Function(double progress)? onProgress,
+    FFmpegOperation? operation,
   }) async {
+    final mediaOperation = operation ?? FFmpegOperation();
+    mediaOperation.checkCancelled();
     final durationMs = await _getMediaDurationMs(videoPath);
-
-    if (onProgress != null && durationMs > 0) {
-      FFmpegKitConfig.enableStatisticsCallback((Statistics statistics) {
-        final time = statistics.getTime();
-        if (time > 0) {
-          onProgress((time / durationMs).clamp(0.0, 1.0));
-        }
-      });
-    }
 
     // Copy ASS file to a safe temp path with no spaces or special chars
     final tempDir = await getTemporaryDirectory();
@@ -380,25 +387,29 @@ class FFmpegService {
     }
 
     final vfFilter = scaleFilter.isNotEmpty
-        ? '${scaleFilter}ass=$safeAssPath'
-        : 'ass=$safeAssPath';
+        ? '${scaleFilter}ass=${escapeFfmpegFilterValue(safeAssPath)}'
+        : 'ass=${escapeFfmpegFilterValue(safeAssPath)}';
 
-    final session = await FFmpegKit.executeWithArguments([
-      '-i',
-      videoPath,
-      '-vf',
-      vfFilter,
-      '-c:v',
-      'libx264',
-      '-crf',
-      '23',
-      '-preset',
-      'fast',
-      '-c:a',
-      'copy',
-      outputPath,
-      '-y',
-    ]);
+    final session = await mediaOperation.execute(
+      [
+        '-i',
+        videoPath,
+        '-vf',
+        vfFilter,
+        '-c:v',
+        'libx264',
+        '-crf',
+        '23',
+        '-preset',
+        'fast',
+        '-c:a',
+        'copy',
+        outputPath,
+        '-y',
+      ],
+      expectedDuration: Duration(milliseconds: durationMs.round()),
+      onProgress: onProgress,
+    );
     final returnCode = await session.getReturnCode();
 
     if (!ReturnCode.isSuccess(returnCode)) {
@@ -432,6 +443,7 @@ class FFmpegService {
 
   /// Get media information (duration, resolution, has audio).
   static Future<Map<String, dynamic>> getMediaInfo(String videoPath) async {
+    if (Platform.isLinux) return _getLinuxMediaInfo(videoPath);
     final session = await FFprobeKit.getMediaInformation(videoPath);
     final info = session.getMediaInformation();
 
@@ -449,6 +461,8 @@ class FFmpegService {
     int width = 0;
     int height = 0;
     bool hasAudio = false;
+    bool hasVideo = false;
+    String? videoCodec;
     double frameRate = 0;
     String? colorPrimaries;
     String? colorTransfer;
@@ -460,7 +474,9 @@ class FFmpegService {
 
     for (final stream in streams) {
       final type = stream.getType();
+      if (type == 'video') hasVideo = true;
       if (type == 'video' && width == 0) {
+        videoCodec = stream.getCodec();
         width = stream.getWidth() ?? 0;
         height = stream.getHeight() ?? 0;
         frameRate = _parseFrameRate(
@@ -502,6 +518,10 @@ class FFmpegService {
       'height': height,
       'frameRate': frameRate,
       'hasAudio': hasAudio,
+      'hasVideo': hasVideo,
+      'videoCodec': videoCodec,
+      'audioCodec': audioStreams.isEmpty ? null : audioStreams.first['codec'],
+      'container': info.getFormat(),
       'audioStreamCount': audioStreams.length,
       'audioStreams': audioStreams,
       'audioChannels': audioStreams.isEmpty
@@ -514,6 +534,81 @@ class FFmpegService {
       'pixelFormat': pixelFormat,
       'bitDepth': bitDepth,
       'fileSize': int.tryParse(fileSize ?? '0') ?? 0,
+    };
+  }
+
+  static Future<Map<String, dynamic>> _getLinuxMediaInfo(
+    String mediaPath,
+  ) async {
+    final result = await Process.run('ffprobe', [
+      '-v',
+      'error',
+      '-show_format',
+      '-show_streams',
+      '-of',
+      'json',
+      mediaPath,
+    ]);
+    if (result.exitCode != 0) {
+      throw Exception(
+        'Could not read media: ${result.stderr.toString().trim()}',
+      );
+    }
+    final data = jsonDecode(result.stdout as String) as Map<String, dynamic>;
+    final format = data['format'] as Map? ?? const {};
+    final streams = (data['streams'] as List? ?? const []).whereType<Map>();
+    final video = streams
+        .where((stream) => stream['codec_type'] == 'video')
+        .firstOrNull;
+    final audioStreams = <Map<String, dynamic>>[];
+    for (final stream in streams.where(
+      (stream) => stream['codec_type'] == 'audio',
+    )) {
+      final tags = stream['tags'];
+      audioStreams.add({
+        'streamIndex': audioStreams.length,
+        'codec': stream['codec_name'],
+        'channels':
+            int.tryParse(stream['channels']?.toString() ?? '') ??
+            _channelsForLayout(stream['channel_layout']?.toString()),
+        'channelLayout': stream['channel_layout'],
+        'sampleRate':
+            int.tryParse(stream['sample_rate']?.toString() ?? '') ?? 0,
+        'language': tags is Map ? tags['language']?.toString() : null,
+        'title': tags is Map ? tags['title']?.toString() : null,
+      });
+    }
+    final durationSeconds =
+        double.tryParse(format['duration']?.toString() ?? '') ??
+        double.tryParse(video?['duration']?.toString() ?? '') ??
+        0;
+    final pixelFormat = video?['pix_fmt']?.toString();
+    return {
+      'durationMs': (durationSeconds * 1000).round(),
+      'width': int.tryParse(video?['width']?.toString() ?? '') ?? 0,
+      'height': int.tryParse(video?['height']?.toString() ?? '') ?? 0,
+      'frameRate': _parseFrameRate(
+        (video?['avg_frame_rate'] ?? video?['r_frame_rate'])?.toString(),
+      ),
+      'hasAudio': audioStreams.isNotEmpty,
+      'hasVideo': video != null,
+      'videoCodec': video?['codec_name']?.toString(),
+      'audioCodec': audioStreams.isEmpty ? null : audioStreams.first['codec'],
+      'container': format['format_name']?.toString(),
+      'audioStreamCount': audioStreams.length,
+      'audioStreams': audioStreams,
+      'audioChannels': audioStreams.isEmpty
+          ? 0
+          : audioStreams.first['channels'],
+      'colorPrimaries': video?['color_primaries']?.toString(),
+      'colorTransfer': video?['color_transfer']?.toString(),
+      'colorSpace': video?['color_space']?.toString(),
+      'colorRange': video?['color_range']?.toString(),
+      'pixelFormat': pixelFormat,
+      'bitDepth':
+          int.tryParse(video?['bits_per_raw_sample']?.toString() ?? '') ??
+          _pixelFormatBitDepth(pixelFormat),
+      'fileSize': int.tryParse(format['size']?.toString() ?? '') ?? 0,
     };
   }
 
@@ -545,7 +640,7 @@ class FFmpegService {
       'caption_craft_thumb_${DateTime.now().microsecondsSinceEpoch}.jpg',
     );
 
-    final session = await FFmpegKit.executeWithArguments([
+    final session = await FFmpegOperation().execute([
       '-y',
       '-i',
       videoPath,
@@ -566,14 +661,13 @@ class FFmpegService {
     return outputPath;
   }
 
-  /// Cancel all running FFmpeg sessions.
-  static Future<void> cancelAll() async {
-    await FFmpegKit.cancel();
-  }
-
   /// Get media duration in milliseconds (helper).
   static Future<double> _getMediaDurationMs(String videoPath) async {
     try {
+      if (Platform.isLinux) {
+        final info = await _getLinuxMediaInfo(videoPath);
+        return (info['durationMs'] as num).toDouble();
+      }
       final session = await FFprobeKit.getMediaInformation(videoPath);
       final info = session.getMediaInformation();
       if (info == null) return 0;

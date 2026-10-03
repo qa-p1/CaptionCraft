@@ -1,7 +1,10 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
+
+import '../../../core/utils/project_parse_diagnostics.dart';
 
 import 'subtitle_entry.dart';
 import 'subtitle_style_model.dart';
@@ -16,10 +19,14 @@ const double kTimelineDesignWidth = 390;
 const double kTimelineDesignHeight = 360;
 
 Map<String, dynamic>? _timelineJsonMap(Object? value) {
-  if (value is! Map) return null;
+  if (value is! Map) {
+    if (value != null) recordProjectParseLoss('Expected a nested model map.');
+    return null;
+  }
   try {
     return Map<String, dynamic>.from(value);
   } catch (_) {
+    recordProjectParseLoss('Invalid nested model map.');
     return null;
   }
 }
@@ -34,6 +41,7 @@ T _timelineModelFromJson<T>(
   try {
     return parser(map);
   } catch (_) {
+    recordProjectParseLoss('Could not restore a nested model.');
     return fallback;
   }
 }
@@ -47,6 +55,7 @@ T? _timelineOptionalModelFromJson<T>(
   try {
     return parser(map);
   } catch (_) {
+    recordProjectParseLoss('Could not restore an optional nested model.');
     return null;
   }
 }
@@ -55,14 +64,23 @@ List<T> _timelineModelsFromJson<T>(
   Object? value,
   T Function(Map<String, dynamic>) parser,
 ) {
-  if (value is! List) return const [];
+  if (value is! List) {
+    if (value != null) recordProjectParseLoss('Expected a nested model list.');
+    return const [];
+  }
   final models = <T>[];
   for (final candidate in value) {
     final map = _timelineJsonMap(candidate);
-    if (map == null) continue;
+    if (map == null) {
+      recordProjectParseLoss('Invalid item in a nested model list.');
+      continue;
+    }
     try {
       models.add(parser(map));
     } catch (_) {
+      recordProjectParseLoss(
+        'Could not restore an item in a nested model list.',
+      );
       // Keep the rest of the timeline usable when one nested item is damaged.
     }
   }
@@ -2178,6 +2196,60 @@ extension TimelineClipCapabilities on TimelineClip {
     duration.inMilliseconds ~/ 2,
   );
 
+  /// Retains captions from the same source frames after changing an in/out
+  /// range. Cue and word timestamps are mapped through source time so trimming
+  /// does not stretch discarded dialogue into the retained media.
+  List<SubtitleEntry> remapSubtitlesForSourceRange({
+    required TimelineClip updatedClip,
+    required Iterable<SubtitleEntry> entries,
+  }) {
+    final rate = playbackRate.clamp(0.25, 4).toDouble();
+    final originMs = sourceStartTime.inMilliseconds;
+    final spanMs = sourceDuration.inMilliseconds > 0
+        ? sourceDuration.inMilliseconds
+        : (duration.inMilliseconds * rate).round();
+    final nextOriginMs = updatedClip.sourceStartTime.inMilliseconds;
+
+    ({Duration start, Duration end}) sourceInterval(
+      Duration start,
+      Duration end,
+    ) {
+      final relativeStart = ((start - startTime).inMilliseconds * rate).round();
+      final relativeEnd = ((end - startTime).inMilliseconds * rate).round();
+      return (
+        start: Duration(
+          milliseconds:
+              originMs -
+              nextOriginMs +
+              (isReversed ? spanMs - relativeEnd : relativeStart),
+        ),
+        end: Duration(
+          milliseconds:
+              originMs -
+              nextOriginMs +
+              (isReversed ? spanMs - relativeStart : relativeEnd),
+        ),
+      );
+    }
+
+    final sourceEntries = entries.map((entry) {
+      final interval = sourceInterval(entry.startTime, entry.endTime);
+      return entry.copyWith(
+        startTime: interval.start,
+        endTime: interval.end,
+        words: entry.words?.map((word) {
+          final interval = sourceInterval(word.startTime, word.endTime);
+          return WordTiming(
+            word: word.word,
+            startTime: interval.start,
+            endTime: interval.end,
+          );
+        }).toList(),
+      );
+    });
+    return updatedClip.mapSourceSubtitlesToTimeline(sourceEntries);
+  }
+
   /// Maps source-relative transcription cues into this clip's timeline span.
   ///
   /// Transcription runs against the selected source range, so its timestamps
@@ -2471,13 +2543,20 @@ extension TimelineTrackCompatibility on TimelineTrack {
   }
 
   bool get hasOverlappingClips {
-    final sorted = [...clips]
-      ..sort((a, b) {
-        final byStart = a.startTime.compareTo(b.startTime);
-        return byStart != 0 ? byStart : a.endTime.compareTo(b.endTime);
-      });
-    for (var index = 1; index < sorted.length; index++) {
-      if (sorted[index].startTime < sorted[index - 1].endTime) return true;
+    for (var index = 1; index < clips.length; index++) {
+      if (clips[index].startTime < clips[index - 1].startTime) {
+        // Imported callers may supply unsorted lanes; normal editor lanes are
+        // already ordered, so only those inputs need an allocated sorted copy.
+        final sorted = [...clips]
+          ..sort((a, b) => a.startTime.compareTo(b.startTime));
+        for (var sortedIndex = 1; sortedIndex < sorted.length; sortedIndex++) {
+          if (sorted[sortedIndex].startTime < sorted[sortedIndex - 1].endTime) {
+            return true;
+          }
+        }
+        return false;
+      }
+      if (clips[index].startTime < clips[index - 1].endTime) return true;
     }
     return false;
   }
@@ -2651,6 +2730,11 @@ class CanvasSettings {
 
 class EditorTimeline {
   static const int currentSchemaVersion = 10;
+
+  // Asset lists are shared across immutable timeline publications. Indexing
+  // that list avoids repeating a linear lookup for every clip on every edit.
+  static final Expando<Map<String, EditorAssetReference>> _assetIndexes =
+      Expando<Map<String, EditorAssetReference>>();
 
   final int schemaVersion;
   final CanvasSettings canvasSettings;
@@ -2990,10 +3074,15 @@ class EditorTimeline {
   EditorAssetReference? assetForClip(TimelineClip clip) {
     final assetId = clip.assetId;
     if (assetId == null) return null;
-    for (final asset in assets) {
-      if (asset.id == assetId) return asset;
+    var index = _assetIndexes[assets];
+    if (index == null) {
+      index = <String, EditorAssetReference>{};
+      for (final asset in assets) {
+        index.putIfAbsent(asset.id, () => asset);
+      }
+      _assetIndexes[assets] = index;
     }
-    return null;
+    return index[assetId];
   }
 
   /// Audio controls are valid only when the selected media actually has audio.
@@ -3244,10 +3333,69 @@ class EditorTimeline {
     ).withoutTrackOverlaps();
   }
 
+  bool _subtitleMergeIsUnchanged(
+    List<SubtitleEntry> subtitles,
+    SubtitleStyleModel globalStyle,
+  ) {
+    if (schemaVersion != currentSchemaVersion ||
+        (!identical(subtitleStyle, globalStyle) &&
+            !mapEquals(subtitleStyle.toJson(), globalStyle.toJson()))) {
+      return false;
+    }
+    final entriesById = {for (final entry in subtitles) entry.id: entry};
+    if (entriesById.length != subtitles.length) return false;
+    final seenTracks = <String>{};
+    final seenClips = <String>{};
+    var subtitleCount = 0;
+    for (final track in tracks) {
+      if (track.id.trim().isEmpty ||
+          !seenTracks.add(track.id) ||
+          track.type == TimelineTrackType.effect ||
+          track.role == TimelineTrackRole.sourceVideo ||
+          (track.section == TimelineTrackSection.baseVideo &&
+              track.name != 'Base layer') ||
+          (track.type == TimelineTrackType.subtitle &&
+              track.section != TimelineTrackSection.textSubtitle)) {
+        return false;
+      }
+      Duration? previousStart;
+      for (final clip in track.clips) {
+        if (clip.id.trim().isEmpty ||
+            !seenClips.add(clip.id) ||
+            clip.trackId != track.id ||
+            (clip.type == TimelineTrackType.effect && clip.assetId != null) ||
+            (previousStart != null && clip.startTime < previousStart)) {
+          return false;
+        }
+        previousStart = clip.startTime;
+        if (track.type != TimelineTrackType.subtitle) continue;
+        final entry = entriesById[clip.id];
+        if (entry == null ||
+            clip.type != TimelineTrackType.subtitle ||
+            clip.startTime != entry.startTime ||
+            clip.endTime != entry.endTime ||
+            clip.text != entry.text ||
+            clip.label != entry.text ||
+            (!identical(clip.subtitleStyle, entry.styleOverride) &&
+                !mapEquals(
+                  clip.subtitleStyle?.toJson(),
+                  entry.styleOverride?.toJson(),
+                ))) {
+          return false;
+        }
+        subtitleCount++;
+      }
+    }
+    // Word timing/confidence live in SubtitleProvider, not the timeline clip;
+    // this merge only publishes the cue fields represented by TimelineClip.
+    return subtitleCount == subtitles.length;
+  }
+
   EditorTimeline mergeSubtitleEntries({
     required List<SubtitleEntry> subtitles,
     required SubtitleStyleModel globalStyle,
   }) {
+    if (_subtitleMergeIsUnchanged(subtitles, globalStyle)) return this;
     final canonicalTracks = _canonicalizeTimelineTracks(tracks);
     if (subtitles.isEmpty &&
         !canonicalTracks.any(
@@ -3295,6 +3443,10 @@ class EditorTimeline {
   }
 
   factory EditorTimeline.fromJson(Map<String, dynamic> json) {
+    if (_timelineInt(json['schemaVersion'], fallback: 2) >
+        currentSchemaVersion) {
+      recordProjectParseLoss('Unsupported future timeline schema.');
+    }
     final parsed = EditorTimeline(
       schemaVersion: _timelineInt(json['schemaVersion'], fallback: 2),
       canvasSettings: _timelineModelFromJson(

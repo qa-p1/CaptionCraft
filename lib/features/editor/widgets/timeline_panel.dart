@@ -161,6 +161,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
   _ClipMoveSession? _clipMoveSession;
   _ClipTrimSession? _clipTrimSession;
   bool _audioFadeGestureActive = false;
+  bool _publishingTimelineGesture = false;
   final Map<String, GlobalKey> _clipStateKeys = <String, GlobalKey>{};
   Timer? _edgeScrollTimer;
   Offset? _latestTimelineGesturePointer;
@@ -169,6 +170,11 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
   bool _marqueeAdditive = false;
   bool _viewportRebuildScheduled = false;
   EditorTimeline? _cachedRenderIndexTimeline;
+  List<TimelineTrack>? _cachedRenderTracks;
+  List<TimelineMarker>? _cachedRenderMarkers;
+  List<EditorAssetReference>? _cachedRenderAssets;
+  Map<String, TimelineTrack> _cachedIndexedTracksById = const {};
+  EditorTimeline? _cachedSnapSourceTimeline;
   Duration _cachedRenderDuration = Duration.zero;
   Map<String, List<TimelineClip>> _cachedSortedClipsByTrackId = const {};
   Map<String, (TimelineTrack, TimelineClip)> _cachedClipSelectionById =
@@ -193,6 +199,32 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
           },
         );
     _timelineController.bindGestureCancellation(_cancelActiveGesture);
+    ref.listenManual<EditorTimeline>(
+      editorProvider.select((state) => state.timeline),
+      (previous, next) {
+        if (!identical(previous, next) &&
+            !_publishingTimelineGesture &&
+            (_clipMoveSession != null ||
+                _clipTrimSession != null ||
+                _audioFadeGestureActive)) {
+          _editorNotifier.endTimelineGestureEdit();
+        }
+      },
+    );
+    ref.listenManual<bool>(
+      editorProvider.select((state) => state.isTimelineGestureEditing),
+      (previous, next) {
+        if (previous == true && !next) {
+          _edgeScrollTimer?.cancel();
+          _edgeScrollTimer = null;
+          _latestTimelineGesturePointer = null;
+          _clipMoveSession = null;
+          _clipTrimSession = null;
+          _audioFadeGestureActive = false;
+          _scheduleViewportRebuild();
+        }
+      },
+    );
     _horizontalScrollController.addListener(_scheduleViewportRebuild);
     _verticalScrollController.addListener(_scheduleViewportRebuild);
     ref.listenManual<Duration>(
@@ -431,34 +463,63 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
   }
 
   void _ensureRenderIndex(EditorTimeline timeline) {
+    // Gesture deltas are measured from the pointer-down document. Reuse its
+    // stationary snap targets until commit rather than sorting all keys per move.
+    // Commit can publish the same timeline instance with a new edit revision,
+    // so update the snap source before the render-index identity shortcut.
+    final snapSource =
+        _clipMoveSession?.timeline ?? _clipTrimSession?.timeline ?? timeline;
+    if (!identical(_cachedSnapSourceTimeline, snapSource)) {
+      _cachedSnapIndex = TimelineSnapIndex.fromTimeline(snapSource);
+      _cachedSnapSourceTimeline = snapSource;
+    }
     if (identical(_cachedRenderIndexTimeline, timeline)) return;
     _cachedRenderIndexTimeline = timeline;
-    final sortedByTrack = <String, List<TimelineClip>>{};
-    final selections = <String, (TimelineTrack, TimelineClip)>{};
-    final liveClipIds = <String>{};
-    var duration = Duration.zero;
-    for (final track in timeline.tracks) {
-      final clips = [...track.clips]
-        ..sort((a, b) => a.startTime.compareTo(b.startTime));
-      sortedByTrack[track.id] = clips;
-      for (final clip in clips) {
-        selections[clip.id] = (track, clip);
-        liveClipIds.add(clip.id);
-        if (clip.endTime > duration) duration = clip.endTime;
+    if (!identical(_cachedRenderTracks, timeline.tracks)) {
+      final sortedByTrack = <String, List<TimelineClip>>{};
+      final indexedTracks = <String, TimelineTrack>{};
+      final selections = <String, (TimelineTrack, TimelineClip)>{};
+      var duration = Duration.zero;
+      for (final track in timeline.tracks) {
+        final previous = _cachedIndexedTracksById[track.id];
+        final previousClips = _cachedSortedClipsByTrackId[track.id];
+        final clips =
+            previousClips != null &&
+                (identical(previous, track) ||
+                    identical(previous?.clips, track.clips))
+            ? previousClips
+            : ([...track.clips]
+                ..sort((a, b) => a.startTime.compareTo(b.startTime)));
+        sortedByTrack[track.id] = clips;
+        indexedTracks[track.id] = track;
+        for (final clip in clips) {
+          selections[clip.id] = (track, clip);
+          if (clip.endTime > duration) duration = clip.endTime;
+        }
       }
+      // Keep only live tracks; removing a lane releases its sorted clip list.
+      _cachedIndexedTracksById = indexedTracks;
+      _cachedSortedClipsByTrackId = sortedByTrack;
+      _cachedClipSelectionById = selections;
+      _cachedRenderDuration = duration;
+      _cachedRenderTracks = timeline.tracks;
+      _clipStateKeys.removeWhere(
+        (clipId, _) => !selections.containsKey(clipId),
+      );
     }
-    _cachedSortedClipsByTrackId = sortedByTrack;
-    _cachedClipSelectionById = selections;
-    _cachedRenderDuration = duration;
-    _cachedSortedMarkers = [...timeline.markers]
-      ..sort((a, b) => a.position.compareTo(b.position));
-    _cachedSnapIndex = TimelineSnapIndex.fromTimeline(timeline);
-    _cachedWaveformSourceByAssetId = Map.unmodifiable({
-      for (final asset in timeline.assets)
-        if (asset.sourcePath?.trim().isNotEmpty == true)
-          asset.id: asset.sourcePath!.trim(),
-    });
-    _clipStateKeys.removeWhere((clipId, _) => !liveClipIds.contains(clipId));
+    if (!identical(_cachedRenderMarkers, timeline.markers)) {
+      _cachedSortedMarkers = [...timeline.markers]
+        ..sort((a, b) => a.position.compareTo(b.position));
+      _cachedRenderMarkers = timeline.markers;
+    }
+    if (!identical(_cachedRenderAssets, timeline.assets)) {
+      _cachedWaveformSourceByAssetId = Map.unmodifiable({
+        for (final asset in timeline.assets)
+          if (asset.sourcePath?.trim().isNotEmpty == true)
+            asset.id: asset.sourcePath!.trim(),
+      });
+      _cachedRenderAssets = timeline.assets;
+    }
   }
 
   List<TimelineMarker> _markersInWindow(Duration start, Duration end) {
@@ -606,7 +667,10 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
     return merged;
   }
 
-  bool _applyTimeline(EditorTimeline timeline) {
+  bool _applyTimeline(EditorTimeline timeline, {bool gestureUpdate = false}) {
+    if (gestureUpdate && !ref.read(editorProvider).isTimelineGestureEditing) {
+      return false;
+    }
     if (timeline.hasTrackOverlaps) {
       SnackBarHelper.showInfo(
         context,
@@ -614,11 +678,18 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
       );
       return false;
     }
-    ref.read(editorProvider.notifier).setTimeline(timeline);
-    ref
-        .read(subtitleProvider.notifier)
-        .syncFromTimeline(timeline.subtitleEntries);
-    return true;
+    _publishingTimelineGesture = gestureUpdate;
+    try {
+      ref
+          .read(editorProvider.notifier)
+          .setTimeline(timeline, gestureUpdate: gestureUpdate);
+      ref
+          .read(subtitleProvider.notifier)
+          .syncFromTimeline(timeline.subtitleEntries);
+      return true;
+    } finally {
+      _publishingTimelineGesture = false;
+    }
   }
 
   void _beginAudioFadeEdit() {
@@ -653,7 +724,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
         }).toList(),
       );
     }).toList();
-    _applyTimeline(timeline.copyWith(tracks: nextTracks));
+    _applyTimeline(timeline.copyWith(tracks: nextTracks), gestureUpdate: true);
   }
 
   void _endAudioFadeEdit() {
@@ -1440,7 +1511,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
       return candidateTrack;
     }).toList();
 
-    _applyTimeline(timeline.copyWith(tracks: nextTracks));
+    _applyTimeline(timeline.copyWith(tracks: nextTracks), gestureUpdate: true);
   }
 
   void _reorderBaseStoryline({
@@ -1472,7 +1543,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
 
     if (targetIndex == currentIndex) {
       if (!identical(ref.read(editorProvider).timeline, timeline)) {
-        _applyTimeline(timeline);
+        _applyTimeline(timeline, gestureUpdate: true);
       }
       return;
     }
@@ -1524,7 +1595,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
       return candidateTrack.copyWith(clips: shifted);
     }).toList();
 
-    _applyTimeline(timeline.copyWith(tracks: nextTracks));
+    _applyTimeline(timeline.copyWith(tracks: nextTracks), gestureUpdate: true);
   }
 
   void _moveClip(
@@ -1635,7 +1706,12 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
       return candidateTrack.copyWith(clips: nextClips);
     }).toList();
 
-    if (!_applyTimeline(timeline.copyWith(tracks: nextTracks))) return;
+    if (!_applyTimeline(
+      timeline.copyWith(tracks: nextTracks),
+      gestureUpdate: true,
+    )) {
+      return;
+    }
     if (ref.read(editorProvider).selectedTrackId != targetTrack.id) {
       ref.read(editorProvider.notifier).selectTrack(targetTrack.id);
     }
@@ -2018,7 +2094,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
       return candidateTrack;
     }).toList();
 
-    _applyTimeline(timeline.copyWith(tracks: nextTracks));
+    _applyTimeline(timeline.copyWith(tracks: nextTracks), gestureUpdate: true);
   }
 
   void _trimBaseClipEnd(
@@ -2155,7 +2231,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
       return candidateTrack;
     }).toList();
 
-    _applyTimeline(timeline.copyWith(tracks: nextTracks));
+    _applyTimeline(timeline.copyWith(tracks: nextTracks), gestureUpdate: true);
   }
 
   bool _usesSourceBounds(TimelineClip clip) {
@@ -2295,7 +2371,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
           .toList();
       return candidateTrack.copyWith(clips: nextClips);
     }).toList();
-    _applyTimeline(timeline.copyWith(tracks: nextTracks));
+    _applyTimeline(timeline.copyWith(tracks: nextTracks), gestureUpdate: true);
   }
 
   void _trimNonBaseClipEnd(
@@ -2420,7 +2496,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
           .toList();
       return candidateTrack.copyWith(clips: nextClips);
     }).toList();
-    _applyTimeline(timeline.copyWith(tracks: nextTracks));
+    _applyTimeline(timeline.copyWith(tracks: nextTracks), gestureUpdate: true);
   }
 
   void _beginClipTrim(TimelineClip clip, _TrimEdge edge, Offset pointerOrigin) {
@@ -5687,6 +5763,8 @@ class _CachedTimelineWaveformState extends State<_CachedTimelineWaveform> {
     if (oldWidget.sourcePath != widget.sourcePath ||
         oldWidget.clip.sourceStartTime != widget.clip.sourceStartTime ||
         oldWidget.clip.sourceDuration != widget.clip.sourceDuration ||
+        oldWidget.clip.audioMix.sourceStreamIndex !=
+            widget.clip.audioMix.sourceStreamIndex ||
         resolutionChanged) {
       _load();
     }
@@ -5713,6 +5791,7 @@ class _CachedTimelineWaveformState extends State<_CachedTimelineWaveform> {
       sourceDuration: sourceDuration,
       width: _resolutionFor(widget.targetWidth),
       height: 72,
+      audioStreamIndex: widget.clip.audioMix.sourceStreamIndex,
     );
   }
 
@@ -5722,63 +5801,44 @@ class _CachedTimelineWaveformState extends State<_CachedTimelineWaveform> {
 
   @override
   Widget build(BuildContext context) {
-    final fallback = CustomPaint(
-      painter: _WaveformPainter(
-        seed: widget.clip.id.hashCode,
-        color: widget.color,
-      ),
-      child: const SizedBox.expand(),
-    );
+    Widget placeholder(bool loading) {
+      final label = loading ? 'Loading waveform' : 'Waveform unavailable';
+      return Semantics(
+        label: label,
+        child: Tooltip(
+          message: label,
+          child: Center(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.fade,
+              softWrap: false,
+              style: TextStyle(color: widget.color, fontSize: 8),
+            ),
+          ),
+        ),
+      );
+    }
+
     final waveform = _waveform;
-    if (waveform == null) return fallback;
+    if (waveform == null) return placeholder(false);
     return FutureBuilder<String>(
       future: waveform,
       builder: (context, snapshot) {
         final path = snapshot.data;
-        if (path == null || path.isEmpty) return fallback;
+        if (path == null || path.isEmpty) {
+          return placeholder(snapshot.connectionState != ConnectionState.done);
+        }
         return Image.file(
           File(path),
           fit: BoxFit.fill,
           color: widget.color,
           colorBlendMode: BlendMode.srcIn,
           filterQuality: FilterQuality.low,
-          errorBuilder: (_, _, _) => fallback,
+          errorBuilder: (_, _, _) => placeholder(false),
         );
       },
     );
-  }
-}
-
-class _WaveformPainter extends CustomPainter {
-  final int seed;
-  final Color color;
-
-  const _WaveformPainter({required this.seed, required this.color});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.width <= 4 || size.height <= 4) return;
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 1;
-    var value = seed.abs() + 17;
-    final step = math.max(3.0, size.width / 28);
-    for (var x = 1.0; x < size.width - 1; x += step) {
-      value = (value * 1103515245 + 12345) & 0x7fffffff;
-      final amplitude = 0.18 + (value % 78) / 100;
-      final center = size.height * 0.68;
-      final half = size.height * 0.28 * amplitude;
-      canvas.drawLine(
-        Offset(x, center - half),
-        Offset(x, center + half),
-        paint,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _WaveformPainter oldDelegate) {
-    return oldDelegate.seed != seed || oldDelegate.color != color;
   }
 }
 

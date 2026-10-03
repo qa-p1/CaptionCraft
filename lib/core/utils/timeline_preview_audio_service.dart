@@ -4,7 +4,6 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:crypto/crypto.dart';
-import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new/return_code.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -12,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../features/editor/models/timeline_models.dart';
 import '../../features/editor/models/editor_effect_models.dart';
 import 'ffmpeg_service.dart';
+import 'ffmpeg_operation.dart';
 import 'timeline_export_service.dart';
 import 'timeline_media_cache_pruner.dart';
 
@@ -74,6 +74,10 @@ class TimelinePreviewAudioService {
   }) {
     final exists = fileExists ?? (path) => File(path).existsSync();
     final version = sourceVersion ?? _sourceVersion;
+    final assetsById = <String, EditorAssetReference>{};
+    for (final asset in timeline.assets) {
+      assetsById.putIfAbsent(asset.id, () => asset);
+    }
     final explicitVisualAudioOwners = <({String visualClipId, String assetId})>{
       for (final track in timeline.tracks)
         if (track.section == TimelineTrackSection.audio)
@@ -159,11 +163,11 @@ class TimelinePreviewAudioService {
             ))) {
           continue;
         }
+        final asset = assetsById[clip.assetId];
         if (clip.type == TimelineTrackType.video &&
-            !timeline.clipHasAudio(clip)) {
+            asset?.metadata['hasAudio'] == false) {
           continue;
         }
-        final asset = timeline.assetForClip(clip);
         final assetPath = asset?.sourcePath?.trim();
         final sourcePath = assetPath != null && assetPath.isNotEmpty
             ? assetPath
@@ -222,6 +226,7 @@ class TimelinePreviewAudioService {
     ];
     final maximumConcurrentVoices = _maximumConcurrentVoices(inputs);
     final sourceVersions = <String, String>{};
+    final hasAutoDuck = selected.any((item) => item.clip.autoDuck);
     final fingerprintPayload = <String, Object?>{
       'durationUs': timeline.duration.inMicroseconds,
       'inputs': [
@@ -275,7 +280,7 @@ class TimelinePreviewAudioService {
       // clips do not own an audio stream themselves.
       'dialogueWindows': [
         for (final track in timeline.tracks)
-          if (selected.any((item) => item.clip.autoDuck) &&
+          if (hasAutoDuck &&
               !track.isHidden &&
               (track.type == TimelineTrackType.text ||
                   track.type == TimelineTrackType.subtitle))
@@ -354,17 +359,20 @@ class TimelinePreviewAudioService {
       outputPath: partialPath,
     );
     try {
-      final finished = Completer<void>();
-      final session = await FFmpegKit.executeWithArgumentsAsync(arguments, (_) {
-        if (!finished.isCompleted) finished.complete();
-      });
-      try {
-        await finished.future.timeout(const Duration(seconds: 35));
-      } on TimeoutException {
-        final id = session.getSessionId();
-        if (id != null) await FFmpegKit.cancel(id);
-        rethrow;
-      }
+      final operation = FFmpegOperation();
+      final rendering = operation.execute(arguments);
+      final session = await (() async {
+        try {
+          return await rendering.timeout(const Duration(seconds: 35));
+        } on TimeoutException {
+          await operation.cancel();
+          // Wait until the native handle is released before deleting output.
+          try {
+            await rendering;
+          } catch (_) {}
+          rethrow;
+        }
+      })();
       final returnCode = await session.getReturnCode();
       if (!ReturnCode.isSuccess(returnCode) ||
           !await partial.exists() ||

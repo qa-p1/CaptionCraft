@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import 'package:path/path.dart' as p;
 import '../../../core/constants/groq_constants.dart';
 import '../../../core/utils/ffmpeg_service.dart';
+import '../../../core/utils/ffmpeg_operation.dart';
 import '../../../core/utils/groq_service.dart';
 import '../../../shared/models/processing_state.dart';
 import '../../../shared/models/project_model.dart';
@@ -21,6 +22,7 @@ class TranscriptionPipeline {
   Stream<ProcessingProgress> get progressStream => _progressController.stream;
 
   bool _cancelled = false;
+  FFmpegOperation _mediaOperation = FFmpegOperation();
   CancelToken _transcriptionCancelToken = CancelToken();
 
   /// Run the full pipeline. Returns a Project on success.
@@ -100,6 +102,7 @@ class TranscriptionPipeline {
     String language = '',
   }) async {
     _cancelled = false;
+    _mediaOperation = FFmpegOperation();
     if (_transcriptionCancelToken.isCancelled) {
       _transcriptionCancelToken = CancelToken();
     }
@@ -141,6 +144,7 @@ class TranscriptionPipeline {
         videoPath,
         startTime: startTime,
         clipDuration: clipDuration,
+        operation: _mediaOperation,
         onProgress: (p) {
           _emitProgress(
             ProcessingStage.extractingAudio,
@@ -159,7 +163,11 @@ class TranscriptionPipeline {
         'Preparing audio chunks...',
       );
 
-      final chunks = await FFmpegService.chunkAudio(audioPath, totalDuration);
+      final chunks = await FFmpegService.chunkAudio(
+        audioPath,
+        totalDuration,
+        operation: _mediaOperation,
+      );
       generatedTemporaryPaths.addAll(chunks.map((chunk) => chunk.filePath));
       if (_cancelled) return null;
 
@@ -249,7 +257,7 @@ class TranscriptionPipeline {
     if (!_transcriptionCancelToken.isCancelled) {
       _transcriptionCancelToken.cancel('Cancelled by user');
     }
-    unawaited(FFmpegService.cancelAll());
+    unawaited(_mediaOperation.cancel());
     if (!_progressController.isClosed) {
       _progressController.close();
     }

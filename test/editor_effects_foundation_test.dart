@@ -88,6 +88,139 @@ void main() {
       );
     });
 
+    test(
+      'leading extension keeps automation and tracked masks at the same frames',
+      () {
+        final effect = EditorEffect(
+          type: EditorEffectType.gaussianBlur,
+          keyframes: [
+            EditorEffectParameterKeyframe(
+              parameter: 'radius',
+              time: Duration.zero,
+              value: 0,
+            ),
+            EditorEffectParameterKeyframe(
+              parameter: 'radius',
+              time: const Duration(seconds: 10),
+              value: 80,
+            ),
+          ],
+          mask: EditorEffectMask(
+            trackingEnabled: true,
+            trackingKeyframes: [
+              EditorMaskTrackingKeyframe(
+                time: Duration.zero,
+                x: 0.1,
+                y: 0.2,
+                width: 0.2,
+                height: 0.2,
+              ),
+              EditorMaskTrackingKeyframe(
+                time: Duration(seconds: 10),
+                x: 0.6,
+                y: 0.5,
+                width: 0.2,
+                height: 0.2,
+              ),
+            ],
+          ),
+        );
+        final extended = effect.trimmedFromStart(const Duration(seconds: -2));
+        for (final milliseconds in [0, 1250, 5000, 7500, 10000]) {
+          final originalTime = Duration(milliseconds: milliseconds);
+          final extendedTime = originalTime + const Duration(seconds: 2);
+          expect(
+            extended.parameterAt('radius', extendedTime),
+            closeTo(effect.parameterAt('radius', originalTime), 1e-9),
+          );
+          expect(
+            extended.mask!.resolvedAt(extendedTime).x,
+            closeTo(effect.mask!.resolvedAt(originalTime).x, 1e-9),
+          );
+        }
+        expect(extended.keyframes.first.time, const Duration(seconds: 2));
+        expect(
+          extended.mask!.trackingKeyframes.first.time,
+          const Duration(seconds: 2),
+        );
+      },
+    );
+
+    for (final interpolation in EditorEffectInterpolation.values) {
+      test(
+        'split and repeated trims retain $interpolation curve interiors',
+        () {
+          final effect = EditorEffect(
+            type: EditorEffectType.gaussianBlur,
+            keyframes: [
+              EditorEffectParameterKeyframe(
+                parameter: 'radius',
+                time: Duration.zero,
+                value: 0,
+                interpolation: interpolation,
+              ),
+              EditorEffectParameterKeyframe(
+                parameter: 'radius',
+                time: const Duration(seconds: 10),
+                value: 80,
+              ),
+            ],
+          );
+          final split = EditorEffectStack(
+            effects: [effect],
+          ).splitAt(const Duration(seconds: 4));
+          final leading = split.leading.effects.single;
+          final trailing = EditorEffect.fromJson(
+            split.trailing.effects.single.toJson(),
+          );
+          for (
+            var milliseconds = 0;
+            milliseconds <= 4000;
+            milliseconds += 250
+          ) {
+            final time = Duration(milliseconds: milliseconds);
+            expect(
+              leading.parameterAt('radius', time),
+              closeTo(effect.parameterAt('radius', time), 1e-9),
+            );
+          }
+          for (
+            var milliseconds = 0;
+            milliseconds <= 6000;
+            milliseconds += 250
+          ) {
+            final time = Duration(milliseconds: milliseconds);
+            expect(
+              trailing.parameterAt('radius', time),
+              closeTo(
+                effect.parameterAt('radius', time + const Duration(seconds: 4)),
+                1e-9,
+              ),
+            );
+          }
+          final middle = effect
+              .trimmedFromStart(const Duration(seconds: 2))
+              .trimmedToDuration(const Duration(seconds: 6))
+              .trimmedFromStart(const Duration(seconds: 1));
+          final restored = EditorEffect.fromJson(middle.toJson());
+          for (
+            var milliseconds = 0;
+            milliseconds <= 5000;
+            milliseconds += 250
+          ) {
+            final time = Duration(milliseconds: milliseconds);
+            expect(
+              restored.parameterAt('radius', time),
+              closeTo(
+                effect.parameterAt('radius', time + const Duration(seconds: 3)),
+                1e-9,
+              ),
+            );
+          }
+        },
+      );
+    }
+
     test('splits parameter animation with continuous values and fresh IDs', () {
       final stack = EditorEffectStack(
         effects: [

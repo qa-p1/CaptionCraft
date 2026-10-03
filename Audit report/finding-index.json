@@ -1,0 +1,184 @@
+[
+  {
+    "id": "AUDIT-001",
+    "title": "Drag and trim sessions overwrite concurrent edits with their starting snapshot",
+    "severity": "\ud83d\udd34 Critical",
+    "confidence": "Confirmed",
+    "category": "Timeline / Concurrency / Undo/Redo / Persistence"
+  },
+  {
+    "id": "AUDIT-002",
+    "title": "Nested project damage is silently accepted and destroys the intact recovery copy on the next save",
+    "severity": "\ud83d\udfe0 Major",
+    "confidence": "Confirmed",
+    "category": "Persistence / Recovery / Project Integrity / Error Handling"
+  },
+  {
+    "id": "AUDIT-003",
+    "title": "Source-range trimming retimes captions from discarded media into the retained clip",
+    "severity": "\ud83d\udfe0 Major",
+    "confidence": "Confirmed",
+    "category": "Timeline / Captions / Audio-video Synchronization / Cross-system Contracts"
+  },
+  {
+    "id": "AUDIT-004",
+    "title": "Timeline caption cloning loses per-word animation timing and transcription confidence",
+    "severity": "\ud83d\udfe0 Major",
+    "confidence": "Confirmed",
+    "category": "Timeline / Captions / State Contracts / Persistence / Effects"
+  },
+  {
+    "id": "AUDIT-005",
+    "title": "The subtitle-only paste branch moves the cue but leaves words at the original absolute time",
+    "severity": "\ud83d\udfe1 Minor",
+    "confidence": "Confirmed",
+    "category": "Captions / Clipboard / Time Contracts / Playback / Export"
+  },
+  {
+    "id": "AUDIT-006",
+    "title": "Composed effects duplicate GlobalKey media subtrees and break preview",
+    "severity": "\ud83d\udfe0 Major",
+    "confidence": "Confirmed",
+    "category": "Preview / Effects / Reliability"
+  },
+  {
+    "id": "AUDIT-007",
+    "title": "Desktop transform proxy paints at different coordinates from its hitboxes",
+    "severity": "\ud83d\udfe0 Major",
+    "confidence": "Confirmed",
+    "category": "Selection / Preview / Desktop / UI correctness"
+  },
+  {
+    "id": "AUDIT-008",
+    "title": "Chroma key preview removes unrelated colors that export preserves",
+    "severity": "\ud83d\udfe0 Major",
+    "confidence": "Confirmed",
+    "category": "Effects / Preview / Export / Cross-system contracts"
+  },
+  {
+    "id": "AUDIT-009",
+    "title": "Leading-edge extension changes existing effect animation and tracking timing",
+    "severity": "\ud83d\udfe0 Major",
+    "confidence": "Confirmed",
+    "category": "Timeline / Effects / Keyframes / State integrity"
+  },
+  {
+    "id": "AUDIT-010",
+    "title": "Playback can indefinitely omit layers and use placeholder effect semantics",
+    "severity": "\ud83d\udfe0 Major",
+    "confidence": "Confirmed",
+    "category": "Playback / Preview / Effects / Performance correctness"
+  },
+  {
+    "id": "AUDIT-011",
+    "title": "Mask tracking completion overwrites newer user edits with an old snapshot",
+    "severity": "\ud83d\udfe0 Major",
+    "confidence": "Confirmed",
+    "category": "Concurrency / Effects / Background jobs / State integrity"
+  },
+  {
+    "id": "AUDIT-012",
+    "title": "Live edits repeatedly rebuild document-wide snapshots and quadratic preview plans",
+    "severity": "\ud83d\udfe0 Major",
+    "confidence": "Likely",
+    "category": "Performance / Timeline / State Architecture"
+  },
+  {
+    "id": "AUDIT-013",
+    "title": "Existing graph keys and B\u00e9zier handles cannot be individually selected by keyboard",
+    "severity": "\ud83d\udfe1 Minor",
+    "confidence": "Confirmed",
+    "category": "Accessibility / Keyframes / Graph editing"
+  },
+  {
+    "id": "AUDIT-014",
+    "title": "Native audio waveforms fail and the timeline presents fabricated amplitudes",
+    "severity": "\ud83d\udfe0 Major",
+    "confidence": "Confirmed",
+    "category": "Audio / Timeline / Media-FFmpeg / UI correctness / Testing"
+  },
+  {
+    "id": "AUDIT-015",
+    "title": "Pitch and non-preserving stretch silently change timing for non-48 kHz sources",
+    "severity": "\ud83d\udfe0 Major",
+    "confidence": "Confirmed",
+    "category": "Audio / Export / Playback / Cross-system contracts"
+  },
+  {
+    "id": "AUDIT-016",
+    "title": "Limiter attack values accepted by the inspector are rejected by FFmpeg",
+    "severity": "\ud83d\udfe0 Major",
+    "confidence": "Confirmed",
+    "category": "Effects / Audio / Export / Contracts"
+  },
+  {
+    "id": "AUDIT-017",
+    "title": "Cancelling before FFmpeg starts does not cancel a local-media export",
+    "severity": "\ud83d\udfe0 Major",
+    "confidence": "Confirmed",
+    "category": "Export / Background jobs / Cancellation / UI correctness"
+  },
+  {
+    "id": "AUDIT-018",
+    "title": "Export/transcription cancellation and progress are owned globally across unrelated FFmpeg jobs",
+    "severity": "\ud83d\udfe0 Major",
+    "confidence": "Confirmed",
+    "category": "Concurrency / Native / Background jobs / Export / Diagnostics"
+  },
+  {
+    "id": "AUDIT-019",
+    "title": "Linux launch cannot reach the editor, and desktop integration remains incomplete",
+    "severity": "\ud83d\udfe0 Major",
+    "confidence": "Confirmed",
+    "category": "Native / Cross-platform / Build / Playback / Persistence"
+  },
+  {
+    "id": "AUDIT-020",
+    "title": "FFmpeg filter-path escaping mishandles apostrophes in persistent parent directories",
+    "severity": "\ud83d\udfe1 Minor",
+    "confidence": "Confirmed",
+    "category": "Media-FFmpeg / Export / Filesystem / Cross-platform"
+  },
+  {
+    "id": "AUDIT-021",
+    "title": "Frame eyedropper deletes its image before the sampling dialog loads it",
+    "severity": "\ud83d\udfe0 Major",
+    "confidence": "Confirmed",
+    "category": "Effects / UI correctness / Filesystem / Async lifecycle"
+  },
+  {
+    "id": "AUDIT-022",
+    "title": "Local project deletion does not authorize the owner of an ID-derived file",
+    "severity": "\ud83d\udfe0 Major",
+    "confidence": "Confirmed",
+    "category": "Security / Filesystem / Persistence / Account isolation"
+  },
+  {
+    "id": "AUDIT-023",
+    "title": "The current test entry point references a nonexistent application class",
+    "severity": "\ud83d\udfe1 Minor",
+    "confidence": "Confirmed",
+    "category": "Testing / Build / Contracts"
+  },
+  {
+    "id": "AUDIT-024",
+    "title": "Export completion overwrites newer saved timeline state with its captured render snapshot",
+    "severity": "\ud83d\udfe0 Major",
+    "confidence": "Confirmed",
+    "category": "Export / Persistence / Concurrency / Project Integrity"
+  },
+  {
+    "id": "AUDIT-025",
+    "title": "Adding visual keyframes replaces source-preserving composite effects with destructive filters",
+    "severity": "\ud83d\udfe0 Major",
+    "confidence": "Confirmed",
+    "category": "Effects / Keyframes / Export / Playback / Cross-system contracts / Testing"
+  },
+  {
+    "id": "AUDIT-026",
+    "title": "Fixed-count midpoint sampling can erase or misplace effect animations",
+    "severity": "\ud83d\udfe0 Major",
+    "confidence": "Confirmed",
+    "category": "Keyframes / Effects / Export / Playback / Cross-system contracts"
+  }
+]

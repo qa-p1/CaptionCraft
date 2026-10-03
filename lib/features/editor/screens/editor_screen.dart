@@ -39,6 +39,7 @@ import '../../../core/utils/groq_service.dart';
 import '../../../core/utils/api_key_vault.dart';
 import '../../settings/screens/api_settings_screen.dart';
 import '../models/subtitle_entry.dart';
+import '../models/word_timing.dart';
 import '../models/subtitle_style_model.dart';
 import '../models/keyframe_curve_presets.dart';
 import '../widgets/motion_preset_gallery.dart';
@@ -1417,7 +1418,9 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     final editorState = ref.watch(editorProvider);
     final isLandscape =
         MediaQuery.of(context).orientation == Orientation.landscape;
-    final isWindowsDesktop = defaultTargetPlatform == TargetPlatform.windows;
+    final isDesktop =
+        defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.linux;
     final selectedClip = _selectedClipFromState(editorState);
 
     ref.listen(subtitleProvider, (prev, next) {
@@ -1434,6 +1437,14 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
         _scheduleProjectSave(changeType: 'timeline_changed');
       }
     });
+    ref.listen(
+      editorProvider.select((state) => state.isTimelineGestureEditing),
+      (prev, next) {
+        if (prev == true && !next) {
+          _scheduleProjectSave(changeType: 'timeline_gesture_committed');
+        }
+      },
+    );
 
     return PopScope(
       canPop: _allowPopAfterSave && !_isPreviewFullscreen,
@@ -1450,7 +1461,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
         absorbing: _isLeaving,
         child: Focus(
           key: const ValueKey('editor_keyboard_shortcut_focus'),
-          autofocus: isWindowsDesktop,
+          autofocus: isDesktop,
           onKeyEvent: _handleEditorKeyEvent,
           child: Scaffold(
             key: _scaffoldKey,
@@ -1462,7 +1473,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
             appBar: _isPreviewFullscreen ? null : _buildEditorToolbar(context),
             body: _isPreviewFullscreen
                 ? _buildFullscreenPreview()
-                : isWindowsDesktop
+                : isDesktop
                 ? _buildDesktopWorkspace(context, selectedClip)
                 : isLandscape
                 ? _buildLandscape(context, selectedClip)
@@ -3797,6 +3808,29 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     _saveDebounce?.cancel();
     _remoteSaveDebounce?.cancel();
     final userUid = ref.read(currentUserProvider)?.uid;
+    final editorState = ref.read(editorProvider);
+    if (!immediate && editorState.isTimelineGestureEditing) {
+      // Keep a shallow, current fallback for unexpected route disposal. Merge
+      // and normalize the caption document once at commit, rather than for
+      // every pointer sample. Lifecycle/close flushes still capture immediately.
+      final subtitles = ref.read(subtitleProvider);
+      final now = DateTime.now();
+      _projectSnapshot = _projectSnapshot.copyWith(
+        timeline: editorState.timeline,
+        durationMs: editorState.timeline.duration.inMilliseconds,
+        subtitles: subtitles.entries,
+        globalStyle: subtitles.globalStyle,
+        lastModifiedAt: now,
+        captionsModifiedAt: _changeAffectsCaptions(changeType)
+            ? now
+            : _projectSnapshot.captionsModifiedAt,
+      );
+      _hasUnsavedLocalChanges = true;
+      if (userUid != null) {
+        _remoteSyncPending = true;
+      }
+      return;
+    }
     final project = _captureProjectSnapshot(
       captionsChanged: _changeAffectsCaptions(changeType),
     );
@@ -4038,6 +4072,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
         .setTimeline(
           editorState.timeline.copyWith(tracks: nextTracks),
           recordHistory: recordHistory,
+          gestureUpdate: ref.read(editorProvider).isTimelineGestureEditing,
         );
   }
 
@@ -5063,9 +5098,37 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
         ..sort((a, b) => a.startTime.compareTo(b.startTime));
       return candidate.copyWith(clips: clips);
     }).toList();
-    ref
-        .read(editorProvider.notifier)
-        .setTimeline(timeline.copyWith(tracks: nextTracks));
+    final notifier = ref.read(editorProvider.notifier);
+    final nextTimeline = timeline.copyWith(tracks: nextTracks);
+    if (clip.type == TimelineTrackType.subtitle) {
+      final subtitleState = ref.read(subtitleProvider);
+      final original =
+          subtitleState.entries
+              .where((entry) => entry.id == clip.id)
+              .firstOrNull ??
+          clip.toSubtitleEntry()!;
+      final shift = duplicate.startTime - original.startTime;
+      final duplicateEntry = original.copyWith(
+        id: duplicate.id,
+        startTime: duplicate.startTime,
+        endTime: duplicate.endTime,
+        words: original.words
+            ?.map(
+              (word) => WordTiming(
+                word: word.word,
+                startTime: word.startTime + shift,
+                endTime: word.endTime + shift,
+              ),
+            )
+            .toList(),
+      );
+      notifier.replaceTimelineAndSubtitleEntries(
+        timeline: nextTimeline,
+        entries: [...subtitleState.entries, duplicateEntry],
+      );
+    } else {
+      notifier.setTimeline(nextTimeline);
+    }
     ref.read(editorProvider.notifier)
       ..selectTrack(track.id)
       ..selectClip(duplicate.id);
@@ -5383,54 +5446,79 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       effectStack: target.effectStack.trimmedToDuration(nextDuration),
     );
 
+    final subtitleState = ref.read(subtitleProvider);
+    final entriesById = {
+      for (final entry in subtitleState.entries) entry.id: entry,
+    };
+    final linkedCaptions = timeline.tracks
+        .where((lane) => lane.type == TimelineTrackType.subtitle)
+        .expand((lane) => lane.clips)
+        .where((cue) => cue.linkedClipId == target.id)
+        .toList();
+    if (timeline.tracks.any(
+      (lane) =>
+          lane.isLocked &&
+          lane.clips.any(
+            (cue) =>
+                cue.type == TimelineTrackType.subtitle &&
+                cue.linkedClipId == target.id,
+          ),
+    )) {
+      SnackBarHelper.showInfo(
+        context,
+        'Unlock the linked caption track to trim this clip.',
+      );
+      return;
+    }
+    final remappedById = {
+      for (final entry in target.remapSubtitlesForSourceRange(
+        updatedClip: updatedTarget,
+        entries: linkedCaptions.map(
+          (cue) => entriesById[cue.id] ?? cue.toSubtitleEntry()!,
+        ),
+      ))
+        entry.id: entry,
+    };
+
     final nextTracks = timeline.tracks.map((candidateTrack) {
-      final clips = candidateTrack.clips.map((clip) {
-        if (clip.id == target.id) {
-          return updatedTarget;
-        }
-        if (clip.type == TimelineTrackType.audio &&
-            clip.linkedClipId == target.id) {
-          return isExactSeparatedAudioTransportMirror(
-                video: target,
-                audio: clip,
-              )
-              ? syncSeparatedAudioTransport(
-                  audio: clip,
-                  updatedVideo: updatedTarget,
-                )
-              : clip;
-        }
-        if (candidateTrack.type == TimelineTrackType.subtitle &&
-            clip.linkedClipId == target.id) {
-          final oldDurationMs = math.max(1, target.duration.inMilliseconds);
-          final startRatio =
-              (clip.startTime - target.startTime).inMilliseconds /
-              oldDurationMs;
-          final endRatio =
-              (clip.endTime - target.startTime).inMilliseconds / oldDurationMs;
-          return clip.copyWith(
-            startTime:
-                target.startTime +
-                Duration(
-                  milliseconds: (nextDuration.inMilliseconds * startRatio)
-                      .round(),
-                ),
-            endTime:
-                target.startTime +
-                Duration(
-                  milliseconds: (nextDuration.inMilliseconds * endRatio)
-                      .round(),
-                ),
-          );
-        }
-        if (isBase && clip.startTime >= oldEnd) {
-          return clip.copyWith(
-            startTime: clip.startTime + rippleDelta,
-            endTime: clip.endTime + rippleDelta,
-          );
-        }
-        return clip;
-      }).toList()..sort((a, b) => a.startTime.compareTo(b.startTime));
+      final clips =
+          candidateTrack.clips
+              .map<TimelineClip?>((clip) {
+                if (clip.id == target.id) {
+                  return updatedTarget;
+                }
+                if (clip.type == TimelineTrackType.audio &&
+                    clip.linkedClipId == target.id) {
+                  return isExactSeparatedAudioTransportMirror(
+                        video: target,
+                        audio: clip,
+                      )
+                      ? syncSeparatedAudioTransport(
+                          audio: clip,
+                          updatedVideo: updatedTarget,
+                        )
+                      : clip;
+                }
+                if (candidateTrack.type == TimelineTrackType.subtitle &&
+                    clip.linkedClipId == target.id) {
+                  final entry = remappedById[clip.id];
+                  if (entry == null) return null;
+                  return clip.copyWith(
+                    startTime: entry.startTime,
+                    endTime: entry.endTime,
+                  );
+                }
+                if (isBase && clip.startTime >= oldEnd) {
+                  return clip.copyWith(
+                    startTime: clip.startTime + rippleDelta,
+                    endTime: clip.endTime + rippleDelta,
+                  );
+                }
+                return clip;
+              })
+              .whereType<TimelineClip>()
+              .toList()
+            ..sort((a, b) => a.startTime.compareTo(b.startTime));
       return candidateTrack.copyWith(clips: clips);
     }).toList();
     final markers = timeline.markers.map((marker) {
@@ -5450,10 +5538,32 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       );
       return;
     }
-    ref.read(editorProvider.notifier).setTimeline(nextTimeline);
+    final nextEntries = nextTimeline.subtitleEntries.map((cue) {
+      final remapped = remappedById[cue.id];
+      if (remapped != null) return remapped;
+      final original = entriesById[cue.id];
+      if (original == null) return cue;
+      final shift = cue.startTime - original.startTime;
+      return original.copyWith(
+        startTime: cue.startTime,
+        endTime: cue.endTime,
+        words: original.words
+            ?.map(
+              (word) => WordTiming(
+                word: word.word,
+                startTime: word.startTime + shift,
+                endTime: word.endTime + shift,
+              ),
+            )
+            .toList(),
+      );
+    }).toList();
     ref
-        .read(subtitleProvider.notifier)
-        .syncFromTimeline(nextTimeline.subtitleEntries);
+        .read(editorProvider.notifier)
+        .replaceTimelineAndSubtitleEntries(
+          timeline: nextTimeline,
+          entries: nextEntries,
+        );
   }
 
   void _updateCanvasSettings(
@@ -5468,6 +5578,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
             canvasSettings: mapper(editorState.timeline.canvasSettings),
           ),
           recordHistory: recordHistory,
+          gestureUpdate: ref.read(editorProvider).isTimelineGestureEditing,
         );
   }
 
@@ -6782,6 +6893,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
             notifier.setTimeline(
               ref.read(editorProvider).timeline.copyWith(colorManagement: next),
               recordHistory: recordHistory,
+              gestureUpdate: ref.read(editorProvider).isTimelineGestureEditing,
             );
           }
 
@@ -9623,7 +9735,11 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     if (isNew && insertionTimeline != null) {
       editorNotifier.beginTimelineGestureEdit();
       gestureOpen = true;
-      editorNotifier.setTimeline(insertionTimeline, recordHistory: false);
+      editorNotifier.setTimeline(
+        insertionTimeline,
+        recordHistory: false,
+        gestureUpdate: true,
+      );
       editorNotifier.selectTrack(originalClip.trackId);
       editorNotifier.selectClip(originalClip.id);
     }
@@ -12817,492 +12933,506 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: kBorder),
       ),
-      child: ExpansionTile(
-        key: const ValueKey('advanced_audio_controls'),
-        tilePadding: const EdgeInsets.symmetric(horizontal: 12),
-        childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 14),
-        leading: const Icon(Icons.tune_rounded, color: kAccent, size: 20),
-        title: const Text(
-          'Advanced routing & processing',
-          style: TextStyle(
-            color: kTextPrimary,
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
+      child: Material(
+        type: MaterialType.transparency,
+        textStyle: DefaultTextStyle.of(context).style,
+        child: ExpansionTile(
+          key: const ValueKey('advanced_audio_controls'),
+          tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 14),
+          leading: const Icon(Icons.tune_rounded, color: kAccent, size: 20),
+          title: const Text(
+            'Advanced routing & processing',
+            style: TextStyle(
+              color: kTextPrimary,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
           ),
-        ),
-        subtitle: const Text(
-          'Channels, LUFS, pitch, stretch and buses',
-          style: TextStyle(color: kTextSecondary, fontSize: 9),
-        ),
-        children: [
-          if (streamCount > 1) ...[
-            DropdownButtonFormField<int>(
-              key: ValueKey('audio_source_stream_${clip.id}_$selectedStream'),
-              initialValue: selectedStream,
-              decoration: const InputDecoration(labelText: 'Audio stream'),
-              items: [
-                for (var index = 0; index < streamCount; index++)
-                  DropdownMenuItem(
-                    value: index,
-                    child: Text(() {
-                      final metadata = index < audioStreams.length
-                          ? audioStreams[index]
-                          : const <String, dynamic>{};
-                      final title = metadata['title']?.toString().trim();
-                      final language = metadata['language']?.toString().trim();
-                      final channels = (metadata['channels'] as num?)?.toInt();
-                      return [
-                        'Stream ${index + 1}',
-                        if (title?.isNotEmpty == true) title!,
-                        if (language?.isNotEmpty == true) language!,
-                        if (channels != null) '$channels ch',
-                      ].join(' • ');
-                    }()),
-                  ),
-              ],
-              onChanged: (value) {
-                if (value == null) return;
-                final metadata = value < audioStreams.length
-                    ? audioStreams[value]
-                    : const <String, dynamic>{};
-                final channels = math.max(
-                  1,
-                  (metadata['channels'] as num?)?.toInt() ?? 2,
-                );
-                _updateSelectedClipAudioMix(
-                  clip,
-                  sourceStreamIndex: value,
-                  sourceLeftChannel: 0,
-                  sourceRightChannel: math.min(1, channels - 1),
-                );
-              },
-            ),
-            const SizedBox(height: 8),
-          ],
-          if (sourceChannelCount > 1) ...[
-            Row(
-              children: [
-                Expanded(
-                  child: DropdownButtonFormField<int>(
-                    key: ValueKey(
-                      'audio_left_source_${clip.id}_$selectedStream',
+          subtitle: const Text(
+            'Channels, LUFS, pitch, stretch and buses',
+            style: TextStyle(color: kTextSecondary, fontSize: 9),
+          ),
+          children: [
+            if (streamCount > 1) ...[
+              DropdownButtonFormField<int>(
+                key: ValueKey('audio_source_stream_${clip.id}_$selectedStream'),
+                initialValue: selectedStream,
+                decoration: const InputDecoration(labelText: 'Audio stream'),
+                items: [
+                  for (var index = 0; index < streamCount; index++)
+                    DropdownMenuItem(
+                      value: index,
+                      child: Text(() {
+                        final metadata = index < audioStreams.length
+                            ? audioStreams[index]
+                            : const <String, dynamic>{};
+                        final title = metadata['title']?.toString().trim();
+                        final language = metadata['language']
+                            ?.toString()
+                            .trim();
+                        final channels = (metadata['channels'] as num?)
+                            ?.toInt();
+                        return [
+                          'Stream ${index + 1}',
+                          if (title?.isNotEmpty == true) title!,
+                          if (language?.isNotEmpty == true) language!,
+                          if (channels != null) '$channels ch',
+                        ].join(' • ');
+                      }()),
                     ),
-                    initialValue: mix.sourceLeftChannel
-                        .clamp(0, sourceChannelCount - 1)
-                        .toInt(),
-                    decoration: const InputDecoration(labelText: 'Output L'),
-                    items: [
-                      for (var index = 0; index < sourceChannelCount; index++)
-                        DropdownMenuItem(
-                          value: index,
-                          child: Text('Source ${index + 1}'),
-                        ),
-                    ],
-                    onChanged: (value) {
-                      if (value != null) {
-                        _updateSelectedClipAudioMix(
-                          clip,
-                          sourceLeftChannel: value,
-                        );
-                      }
-                    },
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: DropdownButtonFormField<int>(
-                    key: ValueKey(
-                      'audio_right_source_${clip.id}_$selectedStream',
-                    ),
-                    initialValue: mix.sourceRightChannel
-                        .clamp(0, sourceChannelCount - 1)
-                        .toInt(),
-                    decoration: const InputDecoration(labelText: 'Output R'),
-                    items: [
-                      for (var index = 0; index < sourceChannelCount; index++)
-                        DropdownMenuItem(
-                          value: index,
-                          child: Text('Source ${index + 1}'),
-                        ),
-                    ],
-                    onChanged: (value) {
-                      if (value != null) {
-                        _updateSelectedClipAudioMix(
-                          clip,
-                          sourceRightChannel: value,
-                        );
-                      }
-                    },
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-          ],
-          DropdownButtonFormField<EditorAudioChannelMode>(
-            key: const ValueKey('audio_channel_mode'),
-            initialValue: mix.channelMode,
-            decoration: const InputDecoration(labelText: 'Source channels'),
-            items: [
-              for (final mode in EditorAudioChannelMode.values)
-                DropdownMenuItem(
-                  value: mode,
-                  child: Text(_audioChannelModeLabel(mode)),
-                ),
+                ],
+                onChanged: (value) {
+                  if (value == null) return;
+                  final metadata = value < audioStreams.length
+                      ? audioStreams[value]
+                      : const <String, dynamic>{};
+                  final channels = math.max(
+                    1,
+                    (metadata['channels'] as num?)?.toInt() ?? 2,
+                  );
+                  _updateSelectedClipAudioMix(
+                    clip,
+                    sourceStreamIndex: value,
+                    sourceLeftChannel: 0,
+                    sourceRightChannel: math.min(1, channels - 1),
+                  );
+                },
+              ),
+              const SizedBox(height: 8),
             ],
-            onChanged: (mode) {
-              if (mode != null) {
-                _updateSelectedClipAudioMix(clip, channelMode: mode);
-              }
-            },
-          ),
-          const SizedBox(height: 8),
-          slider(
-            label: 'Left channel gain',
-            value: _linearGainToDb(mix.leftGain),
-            minimum: -60,
-            maximum: 6,
-            divisions: 132,
-            format: (value) => '${value.toStringAsFixed(1)} dB',
-            onChanged: (value) => _updateSelectedClipAudioMix(
-              clip,
-              leftGain: _dbToLinearGain(value),
-            ),
-          ),
-          slider(
-            label: 'Right channel gain',
-            value: _linearGainToDb(mix.rightGain),
-            minimum: -60,
-            maximum: 6,
-            divisions: 132,
-            format: (value) => '${value.toStringAsFixed(1)} dB',
-            onChanged: (value) => _updateSelectedClipAudioMix(
-              clip,
-              rightGain: _dbToLinearGain(value),
-            ),
-          ),
-          if (mix.normalize) ...[
-            const Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'TARGET STANDARD',
-                style: TextStyle(
-                  color: kTextSecondary,
-                  fontSize: 9,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.8,
-                ),
-              ),
-            ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 7,
-              runSpacing: 7,
-              children: [
-                for (final preset in const [
-                  (label: 'Streaming', lufs: -14.0, peak: -1.0),
-                  (label: 'Podcast', lufs: -16.0, peak: -1.0),
-                  (label: 'EBU R128', lufs: -23.0, peak: -1.0),
-                  (label: 'ATSC A/85', lufs: -24.0, peak: -2.0),
-                ])
-                  ChoiceChip(
-                    key: ValueKey(
-                      'loudness_preset_${preset.label.toLowerCase().replaceAll(' ', '_')}',
-                    ),
-                    label: Text(preset.label),
-                    selected:
-                        (mix.targetLufs - preset.lufs).abs() < 0.01 &&
-                        (mix.peakLimitDb - preset.peak).abs() < 0.01,
-                    onSelected: (_) => _updateSelectedClipAudioMix(
-                      clip,
-                      targetLufs: preset.lufs,
-                      peakLimitDb: preset.peak,
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            slider(
-              label: 'Loudness target',
-              value: mix.targetLufs,
-              minimum: -30,
-              maximum: -6,
-              divisions: 48,
-              format: (value) => '${value.toStringAsFixed(1)} LUFS',
-              onChanged: (value) =>
-                  _updateSelectedClipAudioMix(clip, targetLufs: value),
-            ),
-            slider(
-              label: 'True-peak ceiling',
-              value: mix.peakLimitDb,
-              minimum: -12,
-              maximum: -0.1,
-              divisions: 119,
-              format: (value) => '${value.toStringAsFixed(1)} dBTP',
-              onChanged: (value) =>
-                  _updateSelectedClipAudioMix(clip, peakLimitDb: value),
-            ),
-          ],
-          const SizedBox(height: 4),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.tonalIcon(
-              key: const ValueKey('analyze_audio_loudness'),
-              onPressed: isAnalyzing ? null : () => _analyzeAudioClip(clip),
-              icon: isAnalyzing
-                  ? const SizedBox.square(
-                      dimension: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.speed_rounded),
-              label: Text(
-                isAnalyzing ? 'Analyzing audio…' : 'Analyze Peak / RMS / LUFS',
-              ),
-            ),
-          ),
-          if (measured != null) ...[
-            const SizedBox(height: 8),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: kSurface,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: kBorder),
-              ),
-              child: Wrap(
-                spacing: 14,
-                runSpacing: 8,
+            if (sourceChannelCount > 1) ...[
+              Row(
                 children: [
-                  _audioMeterValue(
-                    'Peak',
-                    '${measured.samplePeakDb.toStringAsFixed(1)} dBFS',
+                  Expanded(
+                    child: DropdownButtonFormField<int>(
+                      key: ValueKey(
+                        'audio_left_source_${clip.id}_$selectedStream',
+                      ),
+                      initialValue: mix.sourceLeftChannel
+                          .clamp(0, sourceChannelCount - 1)
+                          .toInt(),
+                      decoration: const InputDecoration(labelText: 'Output L'),
+                      items: [
+                        for (var index = 0; index < sourceChannelCount; index++)
+                          DropdownMenuItem(
+                            value: index,
+                            child: Text('Source ${index + 1}'),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) {
+                          _updateSelectedClipAudioMix(
+                            clip,
+                            sourceLeftChannel: value,
+                          );
+                        }
+                      },
+                    ),
                   ),
-                  _audioMeterValue(
-                    'True peak',
-                    '${measured.truePeakDb.toStringAsFixed(1)} dBTP',
-                  ),
-                  _audioMeterValue(
-                    'RMS',
-                    '${measured.rmsDb.toStringAsFixed(1)} dBFS',
-                  ),
-                  _audioMeterValue(
-                    'Integrated',
-                    '${measured.integratedLufs.toStringAsFixed(1)} LUFS',
-                  ),
-                  _audioMeterValue(
-                    'LRA',
-                    '${measured.loudnessRange.toStringAsFixed(1)} LU',
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: DropdownButtonFormField<int>(
+                      key: ValueKey(
+                        'audio_right_source_${clip.id}_$selectedStream',
+                      ),
+                      initialValue: mix.sourceRightChannel
+                          .clamp(0, sourceChannelCount - 1)
+                          .toInt(),
+                      decoration: const InputDecoration(labelText: 'Output R'),
+                      items: [
+                        for (var index = 0; index < sourceChannelCount; index++)
+                          DropdownMenuItem(
+                            value: index,
+                            child: Text('Source ${index + 1}'),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) {
+                          _updateSelectedClipAudioMix(
+                            clip,
+                            sourceRightChannel: value,
+                          );
+                        }
+                      },
+                    ),
                   ),
                 ],
               ),
-            ),
-            const Padding(
-              padding: EdgeInsets.only(top: 6),
-              child: Text(
-                'Export uses these measurements for deterministic two-pass loudness normalization. Re-analyze after changing effects.',
-                style: TextStyle(color: kTextSecondary, fontSize: 9),
-              ),
-            ),
-          ],
-          if (hasStaleMeasurement) ...[
-            const SizedBox(height: 8),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: kWarning.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: kWarning.withValues(alpha: 0.45)),
-              ),
-              child: const Text(
-                'The stored meter pass is stale because routing, gain, effects, or source media changed. Export falls back to safe one-pass normalization until you analyze again.',
-                style: TextStyle(color: kWarning, fontSize: 9),
-              ),
-            ),
-          ],
-          slider(
-            label: 'Pitch',
-            value: mix.pitchSemitones,
-            minimum: -24,
-            maximum: 24,
-            divisions: 48,
-            format: (value) => '${value.round()} semitones',
-            onChanged: (value) =>
-                _updateSelectedClipAudioMix(clip, pitchSemitones: value),
-          ),
-          slider(
-            label: 'Time stretch',
-            value: mix.timeStretch,
-            minimum: 0.25,
-            maximum: 4,
-            divisions: 75,
-            format: (value) => '${value.toStringAsFixed(2)}×',
-            onChanged: (value) =>
-                _updateSelectedClipAudioMix(clip, timeStretch: value),
-          ),
-          SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
-            dense: true,
-            title: const Text('Preserve pitch while stretching'),
-            subtitle: const Text(
-              'Uses FFmpeg tempo processing in preview and export',
-            ),
-            value: mix.preservePitch,
-            onChanged: (value) =>
-                _updateSelectedClipAudioMix(clip, preservePitch: value),
-          ),
-          if (clip.type == TimelineTrackType.audio) ...[
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    key: const ValueKey('fit_audio_target_duration'),
-                    onPressed: () => _fitAudioClipToTarget(clip),
-                    icon: const Icon(Icons.fit_screen_rounded),
-                    label: const Text('Fit duration'),
+              const SizedBox(height: 8),
+            ],
+            DropdownButtonFormField<EditorAudioChannelMode>(
+              key: const ValueKey('audio_channel_mode'),
+              initialValue: mix.channelMode,
+              decoration: const InputDecoration(labelText: 'Source channels'),
+              items: [
+                for (final mode in EditorAudioChannelMode.values)
+                  DropdownMenuItem(
+                    value: mode,
+                    child: Text(_audioChannelModeLabel(mode)),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    key: const ValueKey('crossfade_selected_audio'),
-                    onPressed: _crossfadeSelectedAudioClips,
-                    icon: const Icon(Icons.compare_arrows_rounded),
-                    label: const Text('Crossfade 2'),
-                  ),
-                ),
               ],
+              onChanged: (mode) {
+                if (mode != null) {
+                  _updateSelectedClipAudioMix(clip, channelMode: mode);
+                }
+              },
             ),
-            const Padding(
-              padding: EdgeInsets.only(bottom: 8),
-              child: Text(
-                'Fit uses pitch-preserving tempo processing. Crossfade overlaps clips on independent lanes with smooth curves.',
-                style: TextStyle(color: kTextSecondary, fontSize: 9),
-              ),
-            ),
-          ],
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              key: const ValueKey('open_audio_effect_stack'),
-              onPressed: () =>
-                  _openEffectStackSheet(clip, domain: EditorEffectDomain.audio),
-              icon: const Icon(Icons.multitrack_audio_rounded),
-              label: const Text('Open clip / track effect stack'),
-            ),
-          ),
-          if (track != null) ...[
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: DropdownButtonFormField<String>(
-                    key: ValueKey('audio_bus_${track.id}'),
-                    initialValue: track.audioBusId ?? '',
-                    decoration: const InputDecoration(labelText: 'Output bus'),
-                    items: [
-                      const DropdownMenuItem(
-                        value: '',
-                        child: Text('Master output'),
-                      ),
-                      for (final candidate in timeline.audioBuses)
-                        DropdownMenuItem(
-                          value: candidate.id,
-                          child: Text(candidate.name),
-                        ),
-                    ],
-                    onChanged: (value) => ref
-                        .read(editorProvider.notifier)
-                        .assignTrackToAudioBus(
-                          track.id,
-                          value == null || value.isEmpty ? null : value,
-                        ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                IconButton.filledTonal(
-                  key: const ValueKey('create_audio_bus'),
-                  tooltip: 'Create bus',
-                  onPressed: () => _createAudioBusForTrack(track.id),
-                  icon: const Icon(Icons.add_rounded),
-                ),
-              ],
-            ),
-          ],
-          if (bus != null) ...[
             const SizedBox(height: 8),
             slider(
-              label: '${bus.name} gain',
-              value: _linearGainToDb(bus.gain),
+              label: 'Left channel gain',
+              value: _linearGainToDb(mix.leftGain),
               minimum: -60,
               maximum: 6,
               divisions: 132,
               format: (value) => '${value.toStringAsFixed(1)} dB',
-              onChanged: (value) => ref
-                  .read(editorProvider.notifier)
-                  .updateAudioBus(
-                    bus.id,
-                    (current) => current.copyWith(gain: _dbToLinearGain(value)),
-                    recordHistory: false,
-                  ),
+              onChanged: (value) => _updateSelectedClipAudioMix(
+                clip,
+                leftGain: _dbToLinearGain(value),
+              ),
             ),
             slider(
-              label: '${bus.name} pan',
-              value: bus.pan,
-              minimum: -1,
-              maximum: 1,
-              divisions: 40,
-              format: (value) => value.abs() < 0.025
-                  ? 'Center'
-                  : value < 0
-                  ? 'L ${(value.abs() * 100).round()}'
-                  : 'R ${(value * 100).round()}',
-              onChanged: (value) => ref
-                  .read(editorProvider.notifier)
-                  .updateAudioBus(
-                    bus.id,
-                    (current) => current.copyWith(pan: value),
-                    recordHistory: false,
-                  ),
+              label: 'Right channel gain',
+              value: _linearGainToDb(mix.rightGain),
+              minimum: -60,
+              maximum: 6,
+              divisions: 132,
+              format: (value) => '${value.toStringAsFixed(1)} dB',
+              onChanged: (value) => _updateSelectedClipAudioMix(
+                clip,
+                rightGain: _dbToLinearGain(value),
+              ),
             ),
-            Row(
-              children: [
-                FilterChip(
-                  label: const Text('Mute'),
-                  selected: bus.muted,
-                  onSelected: (value) => ref
-                      .read(editorProvider.notifier)
-                      .updateAudioBus(
-                        bus.id,
-                        (current) => current.copyWith(muted: value),
-                      ),
-                ),
-                const SizedBox(width: 8),
-                FilterChip(
-                  label: const Text('Solo'),
-                  selected: bus.solo,
-                  onSelected: (value) => ref
-                      .read(editorProvider.notifier)
-                      .updateAudioBus(
-                        bus.id,
-                        (current) => current.copyWith(solo: value),
-                      ),
-                ),
-                const Spacer(),
-                TextButton.icon(
-                  onPressed: () => _openEffectStackSheet(
-                    clip,
-                    domain: EditorEffectDomain.audio,
-                    preferredScope: EditorEffectScope.audioBus,
+            if (mix.normalize) ...[
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'TARGET STANDARD',
+                  style: TextStyle(
+                    color: kTextSecondary,
+                    fontSize: 9,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.8,
                   ),
-                  icon: const Icon(Icons.graphic_eq_rounded, size: 17),
-                  label: const Text('Bus FX'),
                 ),
-              ],
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 7,
+                runSpacing: 7,
+                children: [
+                  for (final preset in const [
+                    (label: 'Streaming', lufs: -14.0, peak: -1.0),
+                    (label: 'Podcast', lufs: -16.0, peak: -1.0),
+                    (label: 'EBU R128', lufs: -23.0, peak: -1.0),
+                    (label: 'ATSC A/85', lufs: -24.0, peak: -2.0),
+                  ])
+                    ChoiceChip(
+                      key: ValueKey(
+                        'loudness_preset_${preset.label.toLowerCase().replaceAll(' ', '_')}',
+                      ),
+                      label: Text(preset.label),
+                      selected:
+                          (mix.targetLufs - preset.lufs).abs() < 0.01 &&
+                          (mix.peakLimitDb - preset.peak).abs() < 0.01,
+                      onSelected: (_) => _updateSelectedClipAudioMix(
+                        clip,
+                        targetLufs: preset.lufs,
+                        peakLimitDb: preset.peak,
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              slider(
+                label: 'Loudness target',
+                value: mix.targetLufs,
+                minimum: -30,
+                maximum: -6,
+                divisions: 48,
+                format: (value) => '${value.toStringAsFixed(1)} LUFS',
+                onChanged: (value) =>
+                    _updateSelectedClipAudioMix(clip, targetLufs: value),
+              ),
+              slider(
+                label: 'True-peak ceiling',
+                value: mix.peakLimitDb,
+                minimum: -12,
+                maximum: -0.1,
+                divisions: 119,
+                format: (value) => '${value.toStringAsFixed(1)} dBTP',
+                onChanged: (value) =>
+                    _updateSelectedClipAudioMix(clip, peakLimitDb: value),
+              ),
+            ],
+            const SizedBox(height: 4),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.tonalIcon(
+                key: const ValueKey('analyze_audio_loudness'),
+                onPressed: isAnalyzing ? null : () => _analyzeAudioClip(clip),
+                icon: isAnalyzing
+                    ? const SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.speed_rounded),
+                label: Text(
+                  isAnalyzing
+                      ? 'Analyzing audio…'
+                      : 'Analyze Peak / RMS / LUFS',
+                ),
+              ),
             ),
+            if (measured != null) ...[
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: kSurface,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: kBorder),
+                ),
+                child: Wrap(
+                  spacing: 14,
+                  runSpacing: 8,
+                  children: [
+                    _audioMeterValue(
+                      'Peak',
+                      '${measured.samplePeakDb.toStringAsFixed(1)} dBFS',
+                    ),
+                    _audioMeterValue(
+                      'True peak',
+                      '${measured.truePeakDb.toStringAsFixed(1)} dBTP',
+                    ),
+                    _audioMeterValue(
+                      'RMS',
+                      '${measured.rmsDb.toStringAsFixed(1)} dBFS',
+                    ),
+                    _audioMeterValue(
+                      'Integrated',
+                      '${measured.integratedLufs.toStringAsFixed(1)} LUFS',
+                    ),
+                    _audioMeterValue(
+                      'LRA',
+                      '${measured.loudnessRange.toStringAsFixed(1)} LU',
+                    ),
+                  ],
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.only(top: 6),
+                child: Text(
+                  'Export uses these measurements for deterministic two-pass loudness normalization. Re-analyze after changing effects.',
+                  style: TextStyle(color: kTextSecondary, fontSize: 9),
+                ),
+              ),
+            ],
+            if (hasStaleMeasurement) ...[
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: kWarning.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: kWarning.withValues(alpha: 0.45)),
+                ),
+                child: const Text(
+                  'The stored meter pass is stale because routing, gain, effects, or source media changed. Export falls back to safe one-pass normalization until you analyze again.',
+                  style: TextStyle(color: kWarning, fontSize: 9),
+                ),
+              ),
+            ],
+            slider(
+              label: 'Pitch',
+              value: mix.pitchSemitones,
+              minimum: -24,
+              maximum: 24,
+              divisions: 48,
+              format: (value) => '${value.round()} semitones',
+              onChanged: (value) =>
+                  _updateSelectedClipAudioMix(clip, pitchSemitones: value),
+            ),
+            slider(
+              label: 'Time stretch',
+              value: mix.timeStretch,
+              minimum: 0.25,
+              maximum: 4,
+              divisions: 75,
+              format: (value) => '${value.toStringAsFixed(2)}×',
+              onChanged: (value) =>
+                  _updateSelectedClipAudioMix(clip, timeStretch: value),
+            ),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: const Text('Preserve pitch while stretching'),
+              subtitle: const Text(
+                'Uses FFmpeg tempo processing in preview and export',
+              ),
+              value: mix.preservePitch,
+              onChanged: (value) =>
+                  _updateSelectedClipAudioMix(clip, preservePitch: value),
+            ),
+            if (clip.type == TimelineTrackType.audio) ...[
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      key: const ValueKey('fit_audio_target_duration'),
+                      onPressed: () => _fitAudioClipToTarget(clip),
+                      icon: const Icon(Icons.fit_screen_rounded),
+                      label: const Text('Fit duration'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      key: const ValueKey('crossfade_selected_audio'),
+                      onPressed: _crossfadeSelectedAudioClips,
+                      icon: const Icon(Icons.compare_arrows_rounded),
+                      label: const Text('Crossfade 2'),
+                    ),
+                  ),
+                ],
+              ),
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'Fit uses pitch-preserving tempo processing. Crossfade overlaps clips on independent lanes with smooth curves.',
+                  style: TextStyle(color: kTextSecondary, fontSize: 9),
+                ),
+              ),
+            ],
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                key: const ValueKey('open_audio_effect_stack'),
+                onPressed: () => _openEffectStackSheet(
+                  clip,
+                  domain: EditorEffectDomain.audio,
+                ),
+                icon: const Icon(Icons.multitrack_audio_rounded),
+                label: const Text('Open clip / track effect stack'),
+              ),
+            ),
+            if (track != null) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      key: ValueKey('audio_bus_${track.id}'),
+                      initialValue: track.audioBusId ?? '',
+                      decoration: const InputDecoration(
+                        labelText: 'Output bus',
+                      ),
+                      items: [
+                        const DropdownMenuItem(
+                          value: '',
+                          child: Text('Master output'),
+                        ),
+                        for (final candidate in timeline.audioBuses)
+                          DropdownMenuItem(
+                            value: candidate.id,
+                            child: Text(candidate.name),
+                          ),
+                      ],
+                      onChanged: (value) => ref
+                          .read(editorProvider.notifier)
+                          .assignTrackToAudioBus(
+                            track.id,
+                            value == null || value.isEmpty ? null : value,
+                          ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.filledTonal(
+                    key: const ValueKey('create_audio_bus'),
+                    tooltip: 'Create bus',
+                    onPressed: () => _createAudioBusForTrack(track.id),
+                    icon: const Icon(Icons.add_rounded),
+                  ),
+                ],
+              ),
+            ],
+            if (bus != null) ...[
+              const SizedBox(height: 8),
+              slider(
+                label: '${bus.name} gain',
+                value: _linearGainToDb(bus.gain),
+                minimum: -60,
+                maximum: 6,
+                divisions: 132,
+                format: (value) => '${value.toStringAsFixed(1)} dB',
+                onChanged: (value) => ref
+                    .read(editorProvider.notifier)
+                    .updateAudioBus(
+                      bus.id,
+                      (current) =>
+                          current.copyWith(gain: _dbToLinearGain(value)),
+                      recordHistory: false,
+                    ),
+              ),
+              slider(
+                label: '${bus.name} pan',
+                value: bus.pan,
+                minimum: -1,
+                maximum: 1,
+                divisions: 40,
+                format: (value) => value.abs() < 0.025
+                    ? 'Center'
+                    : value < 0
+                    ? 'L ${(value.abs() * 100).round()}'
+                    : 'R ${(value * 100).round()}',
+                onChanged: (value) => ref
+                    .read(editorProvider.notifier)
+                    .updateAudioBus(
+                      bus.id,
+                      (current) => current.copyWith(pan: value),
+                      recordHistory: false,
+                    ),
+              ),
+              Row(
+                children: [
+                  FilterChip(
+                    label: const Text('Mute'),
+                    selected: bus.muted,
+                    onSelected: (value) => ref
+                        .read(editorProvider.notifier)
+                        .updateAudioBus(
+                          bus.id,
+                          (current) => current.copyWith(muted: value),
+                        ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilterChip(
+                    label: const Text('Solo'),
+                    selected: bus.solo,
+                    onSelected: (value) => ref
+                        .read(editorProvider.notifier)
+                        .updateAudioBus(
+                          bus.id,
+                          (current) => current.copyWith(solo: value),
+                        ),
+                  ),
+                  const Spacer(),
+                  TextButton.icon(
+                    onPressed: () => _openEffectStackSheet(
+                      clip,
+                      domain: EditorEffectDomain.audio,
+                      preferredScope: EditorEffectScope.audioBus,
+                    ),
+                    icon: const Icon(Icons.graphic_eq_rounded, size: 17),
+                    label: const Text('Bus FX'),
+                  ),
+                ],
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

@@ -1,10 +1,10 @@
 import 'dart:convert';
 
-import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new/return_code.dart';
 
 import '../../features/editor/models/editor_effect_models.dart';
 import '../../features/editor/models/timeline_models.dart';
+import 'ffmpeg_operation.dart';
 import 'timeline_export_service.dart';
 
 class AudioMeterService {
@@ -57,7 +57,7 @@ class AudioMeterService {
       targetLufs: clip.audioMix.targetLufs,
       peakLimitDb: clip.audioMix.peakLimitDb,
     );
-    final session = await FFmpegKit.executeWithArguments(arguments);
+    final session = await FFmpegOperation().execute(arguments);
     final returnCode = await session.getReturnCode();
     final logs = await session.getAllLogsAsString() ?? '';
     if (!ReturnCode.isSuccess(returnCode)) {

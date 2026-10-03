@@ -206,49 +206,58 @@ class AdvancedColorControls extends StatelessWidget {
         ),
         const SizedBox(height: 18),
         _sectionTitle('SELECTIVE HSL QUALIFIER'),
-        SwitchListTile.adaptive(
-          key: const ValueKey('color_qualifier_enabled'),
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Enable selective correction'),
-          subtitle: const Text(
-            'Isolate a hue range, then adjust only that selection',
-          ),
-          value: qualifier.enabled,
-          onChanged: (enabled) => _commit(
-            adjustments.copyWith(
-              qualifier: qualifier.copyWith(enabled: enabled),
+        Material(
+          color: Colors.transparent,
+          child: SwitchListTile.adaptive(
+            key: const ValueKey('color_qualifier_enabled'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Enable selective correction'),
+            subtitle: const Text(
+              'Isolate a hue range, then adjust only that selection',
+            ),
+            value: qualifier.enabled,
+            onChanged: (enabled) => _commit(
+              adjustments.copyWith(
+                qualifier: qualifier.copyWith(enabled: enabled),
+              ),
             ),
           ),
         ),
         if (qualifier.enabled) ...[
-          SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Skin-tone isolation'),
-            subtitle: const Text('Use a protected human skin hue range'),
-            value: qualifier.skinTone,
-            onChanged: (enabled) => _commit(
-              adjustments.copyWith(
-                qualifier: qualifier.copyWith(skinTone: enabled),
+          Material(
+            color: Colors.transparent,
+            child: SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Skin-tone isolation'),
+              subtitle: const Text('Use a protected human skin hue range'),
+              value: qualifier.skinTone,
+              onChanged: (enabled) => _commit(
+                adjustments.copyWith(
+                  qualifier: qualifier.copyWith(skinTone: enabled),
+                ),
               ),
             ),
           ),
           if (!qualifier.skinTone)
             Column(
               children: [
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: Color(qualifier.color),
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white70, width: 2),
+                Material(
+                  color: Colors.transparent,
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Color(qualifier.color),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white70, width: 2),
+                      ),
+                      child: const SizedBox.square(dimension: 34),
                     ),
-                    child: const SizedBox.square(dimension: 34),
+                    title: const Text('Qualifier target color'),
+                    subtitle: const Text('Tap to choose a color range'),
+                    trailing: const Icon(Icons.palette_outlined),
+                    onTap: () => _pickQualifierColor(context, qualifier),
                   ),
-                  title: const Text('Qualifier target color'),
-                  subtitle: const Text('Tap to choose a color range'),
-                  trailing: const Icon(Icons.palette_outlined),
-                  onTap: () => _pickQualifierColor(context, qualifier),
                 ),
                 if (onPickQualifierReference != null)
                   SizedBox(
@@ -423,17 +432,20 @@ class AdvancedColorControls extends StatelessWidget {
       ),
       child: Column(
         children: [
-          SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
-            dense: true,
-            title: const Text('Combine qualifier with a mask'),
-            subtitle: const Text('Restrict the selected color spatially'),
-            value: mask != null,
-            onChanged: (enabled) => _commit(
-              adjustments.copyWith(
-                qualifier: qualifier.copyWith(
-                  spatialMask: enabled ? const EditorEffectMask() : null,
-                  clearSpatialMask: !enabled,
+          Material(
+            color: Colors.transparent,
+            child: SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: const Text('Combine qualifier with a mask'),
+              subtitle: const Text('Restrict the selected color spatially'),
+              value: mask != null,
+              onChanged: (enabled) => _commit(
+                adjustments.copyWith(
+                  qualifier: qualifier.copyWith(
+                    spatialMask: enabled ? const EditorEffectMask() : null,
+                    clearSpatialMask: !enabled,
+                  ),
                 ),
               ),
             ),
@@ -1177,14 +1189,14 @@ Future<Color?> pickFrameReferenceColor({
   required String title,
   required String instruction,
   required String actionLabel,
+  Future<String> Function(String, Duration)? frameExtractor,
 }) async {
-  final framePath = await FFmpegService.extractVideoFrame(
-    sourcePath,
-    position: sourcePosition,
-  );
+  final framePath = await (frameExtractor != null
+      ? frameExtractor(sourcePath, sourcePosition)
+      : FFmpegService.extractVideoFrame(sourcePath, position: sourcePosition));
   try {
     if (!context.mounted) return null;
-    return showDialog<Color>(
+    return await showDialog<Color>(
       context: context,
       builder: (context) => _FrameReferenceDialog(
         framePath: framePath,
@@ -1225,6 +1237,7 @@ class _FrameReferenceDialogState extends State<_FrameReferenceDialog> {
   Uint8List? _pixels;
   Color? _selected;
   Offset? _selectedPoint;
+  bool _loadFailed = false;
 
   @override
   void initState() {
@@ -1233,21 +1246,28 @@ class _FrameReferenceDialogState extends State<_FrameReferenceDialog> {
   }
 
   Future<void> _load() async {
-    final bytes = await File(widget.framePath).readAsBytes();
-    final codec = await ui.instantiateImageCodec(bytes);
-    final frame = await codec.getNextFrame();
-    final byteData = await frame.image.toByteData(
-      format: ui.ImageByteFormat.rawRgba,
-    );
-    codec.dispose();
-    if (!mounted || byteData == null) {
-      frame.image.dispose();
-      return;
+    ui.Codec? codec;
+    ui.Image? image;
+    try {
+      final bytes = await File(widget.framePath).readAsBytes();
+      codec = await ui.instantiateImageCodec(bytes);
+      image = (await codec.getNextFrame()).image;
+      final byteData = await image.toByteData(
+        format: ui.ImageByteFormat.rawRgba,
+      );
+      if (!mounted) return;
+      if (byteData == null) throw StateError('The frame has no pixel data.');
+      setState(() {
+        _image = image;
+        _pixels = byteData.buffer.asUint8List();
+      });
+      image = null;
+    } catch (_) {
+      if (mounted) setState(() => _loadFailed = true);
+    } finally {
+      codec?.dispose();
+      image?.dispose();
     }
-    setState(() {
-      _image = frame.image;
-      _pixels = byteData.buffer.asUint8List();
-    });
   }
 
   void _sample(Offset localPosition, Size availableSize) {
@@ -1319,9 +1339,16 @@ class _FrameReferenceDialogState extends State<_FrameReferenceDialog> {
                     children: [
                       ColoredBox(
                         color: Colors.black,
-                        child: image == null
-                            ? const Center(child: CircularProgressIndicator())
-                            : RawImage(image: image, fit: BoxFit.contain),
+                        child: image != null
+                            ? RawImage(image: image, fit: BoxFit.contain)
+                            : Center(
+                                child: _loadFailed
+                                    ? const Text(
+                                        'Could not load this frame. Close and try again.',
+                                        textAlign: TextAlign.center,
+                                      )
+                                    : const CircularProgressIndicator(),
+                              ),
                       ),
                       if (_selectedPoint != null)
                         Positioned(
