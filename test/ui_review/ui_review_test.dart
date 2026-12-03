@@ -558,6 +558,55 @@ void main() {
     await shot(tester, 'text-animate');
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('timeline trim modes', (tester) async {
+    final project = sampleProjects()[2];
+    final container = ProviderContainer(
+      overrides: [currentUserProvider.overrideWithValue(null)],
+    );
+    addTearDown(container.dispose);
+    useViewSize(tester, _phone);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: RepaintBoundary(
+          key: _rootKey,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.darkTheme,
+            home: EditorScreen(project: project),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 650));
+    final trimMode = find.byKey(const ValueKey('timeline_trim_mode'));
+    await tester.ensureVisible(trimMode);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(trimMode);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await shot(tester, 'timeline-trim-modes');
+    await tester.tap(find.byKey(const ValueKey('timeline_trim_mode_ripple')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    final lane = find.byWidgetPredicate(
+      (widget) =>
+          widget.key is ValueKey<String> &&
+          (widget.key! as ValueKey<String>).value.startsWith(
+            'timeline_track_',
+          ) &&
+          widget is GestureDetector,
+    );
+    final label = tester.widget<GestureDetector>(lane.first);
+    label.onTap?.call();
+    await tester.pump();
+    label.onTap?.call();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await shot(tester, 'timeline-track-menu');
+    expect(tester.takeException(), isNull);
+  });
 }
 
 final _rootKey = GlobalKey();

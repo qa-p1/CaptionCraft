@@ -17,6 +17,7 @@ import '../models/timeline_models.dart';
 import '../providers/editor_provider.dart';
 import '../providers/playback_provider.dart';
 import '../providers/subtitle_provider.dart';
+import '../services/timeline_ripple.dart';
 import '../services/timeline_editor_controller.dart';
 import '../services/timeline_keyframe_editing.dart';
 import '../services/timeline_snapping.dart';
@@ -153,7 +154,6 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
   final ScrollController _verticalScrollController = ScrollController();
   final GlobalKey _horizontalViewportKey = GlobalKey();
   double _pixelsPerSecond = 50;
-  bool _rippleEditingEnabled = false;
   EditorTimeline? _cachedSourceTimeline;
   List<SubtitleEntry>? _cachedSubtitleEntries;
   SubtitleStyleModel? _cachedSubtitleStyle;
@@ -749,6 +749,11 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
           live,
           (current) => current.copyWith(isLocked: !current.isLocked),
         );
+      case _TrackQuickAction.syncLock:
+        _updateTrack(
+          live,
+          (current) => current.copyWith(syncLocked: !current.syncLocked),
+        );
       case _TrackQuickAction.delete:
         unawaited(_requestRemoveTrack(live));
     }
@@ -1204,6 +1209,15 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
             label: liveTrack.isLocked ? 'Unlock' : 'Lock',
           ),
         ),
+        PopupMenuItem(
+          key: const ValueKey('track_menu_sync_lock'),
+          value: _TrackQuickAction.syncLock,
+          child: _TrackActionMenuItem(
+            icon: Icons.link_rounded,
+            label: 'Sync lock',
+            checked: liveTrack.syncLocked,
+          ),
+        ),
         if (_canRemoveTrack(liveTrack))
           const PopupMenuItem(
             value: _TrackQuickAction.delete,
@@ -1246,6 +1260,12 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
         _updateTrack(
           latest,
           (current) => current.copyWith(isLocked: !current.isLocked),
+        );
+        break;
+      case _TrackQuickAction.syncLock:
+        _updateTrack(
+          latest,
+          (current) => current.copyWith(syncLocked: !current.syncLocked),
         );
         break;
       case _TrackQuickAction.delete:
@@ -1835,12 +1855,28 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
         pointerPosition -
         session.pointerOrigin +
         Offset(session.scrollCompensationDx, 0);
-    _moveClip(
+    _moveOrSlideClip(
       session.timeline,
       session.track,
       session.clip,
       session.cumulativeDelta,
     );
+  }
+
+  void _moveOrSlideClip(
+    EditorTimeline timeline,
+    TimelineTrack track,
+    TimelineClip clip,
+    Offset delta,
+  ) {
+    if (timeline.workspaceSettings.trimMode == TimelineTrimMode.slide) {
+      final slid = _slideClip(timeline, track, clip, delta);
+      if (slid != null) {
+        _applyTimeline(slid);
+        return;
+      }
+    }
+    _moveClip(timeline, track, clip, delta);
   }
 
   void _endClipMove() {
@@ -1930,7 +1966,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
           pointer -
           moveSession.pointerOrigin +
           Offset(moveSession.scrollCompensationDx, 0);
-      _moveClip(
+      _moveOrSlideClip(
         moveSession.timeline,
         moveSession.track,
         moveSession.clip,
@@ -1948,22 +1984,24 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
     }
   }
 
-  void _trimBaseClipStart(
+  EditorTimeline? _trimBaseClipStart(
     EditorTimeline timeline,
     TimelineTrack track,
     TimelineClip clip,
-    Offset delta,
-  ) {
-    if (track.isLocked) return;
+    Offset delta, {
+    int? exactDeltaMs,
+  }) {
+    if (track.isLocked) return null;
     final trackClips = [...track.clips]
       ..sort((a, b) => a.startTime.compareTo(b.startTime));
     final currentIndex = trackClips.indexWhere(
       (candidate) => candidate.id == clip.id,
     );
-    if (currentIndex == -1) return;
+    if (currentIndex == -1) return null;
 
     final previous = currentIndex > 0 ? trackClips[currentIndex - 1] : null;
-    final deltaMs = (delta.dx / _pixelsPerSecond * 1000).round();
+    final deltaMs =
+        exactDeltaMs ?? (delta.dx / _pixelsPerSecond * 1000).round();
     final assetDurationMs = _assetDurationMs(timeline, clip);
     final sourceAvailableBeforeTimelineMs = math.max(
       0,
@@ -1984,16 +2022,17 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
     );
     final maximumStart =
         clip.endTime.inMilliseconds - _minimumEditableDurationMs(clip);
-    if (minimumStart > maximumStart) return;
+    if (minimumStart > maximumStart) return null;
     final proposedStart = (clip.startTime.inMilliseconds + deltaMs)
         .clamp(minimumStart, maximumStart)
         .toInt();
-    final newStartMs = _snapEdgeMs(
-      timeline,
-      clip,
-      proposedStart,
-    ).clamp(minimumStart, maximumStart).toInt();
-    if (newStartMs == clip.startTime.inMilliseconds) return;
+    final newStartMs =
+        (exactDeltaMs == null
+                ? _snapEdgeMs(timeline, clip, proposedStart)
+                : proposedStart)
+            .clamp(minimumStart, maximumStart)
+            .toInt();
+    if (newStartMs == clip.startTime.inMilliseconds) return timeline;
 
     final sourceDeltaMs =
         ((newStartMs - clip.startTime.inMilliseconds) * clip.playbackRate)
@@ -2006,7 +2045,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
     if (newSourceStartMs < 0 ||
         newSourceDurationMs <= 0 ||
         newSourceStartMs + newSourceDurationMs > assetDurationMs) {
-      return;
+      return null;
     }
 
     final updatedClip = clip.copyWith(
@@ -2021,7 +2060,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
         Duration(milliseconds: newStartMs - clip.startTime.inMilliseconds),
       ),
     );
-    if (!track.canPlaceClip(updatedClip, ignoringClipId: clip.id)) return;
+    if (!track.canPlaceClip(updatedClip, ignoringClipId: clip.id)) return null;
 
     final nextTracks = timeline.tracks.map((candidateTrack) {
       if (candidateTrack.id == track.id) {
@@ -2084,27 +2123,29 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
       return candidateTrack;
     }).toList();
 
-    _applyTimeline(timeline.copyWith(tracks: nextTracks));
+    return timeline.copyWith(tracks: nextTracks);
   }
 
-  void _trimBaseClipEnd(
+  EditorTimeline? _trimBaseClipEnd(
     EditorTimeline timeline,
     TimelineTrack track,
     TimelineClip clip,
-    Offset delta,
-  ) {
-    if (track.isLocked) return;
+    Offset delta, {
+    int? exactDeltaMs,
+  }) {
+    if (track.isLocked) return null;
     final trackClips = [...track.clips]
       ..sort((a, b) => a.startTime.compareTo(b.startTime));
     final currentIndex = trackClips.indexWhere(
       (candidate) => candidate.id == clip.id,
     );
-    if (currentIndex == -1) return;
+    if (currentIndex == -1) return null;
 
     final next = currentIndex < trackClips.length - 1
         ? trackClips[currentIndex + 1]
         : null;
-    final deltaMs = (delta.dx / _pixelsPerSecond * 1000).round();
+    final deltaMs =
+        exactDeltaMs ?? (delta.dx / _pixelsPerSecond * 1000).round();
     final assetDurationMs = _assetDurationMs(timeline, clip);
     final sourceAvailableAfterTimelineMs = math.max(
       0,
@@ -2123,16 +2164,17 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
       next?.startTime.inMilliseconds ?? maxEndFromSource,
       maxEndFromSource,
     );
-    if (maximumEnd < minimumEnd) return;
+    if (maximumEnd < minimumEnd) return null;
     final proposedEnd = (clip.endTime.inMilliseconds + deltaMs)
         .clamp(minimumEnd, maximumEnd)
         .toInt();
-    final newEndMs = _snapEdgeMs(
-      timeline,
-      clip,
-      proposedEnd,
-    ).clamp(minimumEnd, maximumEnd).toInt();
-    if (newEndMs == clip.endTime.inMilliseconds) return;
+    final newEndMs =
+        (exactDeltaMs == null
+                ? _snapEdgeMs(timeline, clip, proposedEnd)
+                : proposedEnd)
+            .clamp(minimumEnd, maximumEnd)
+            .toInt();
+    if (newEndMs == clip.endTime.inMilliseconds) return timeline;
 
     final sourceDeltaMs =
         ((newEndMs - clip.endTime.inMilliseconds) * clip.playbackRate).round();
@@ -2144,7 +2186,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
     if (newSourceStartMs < 0 ||
         newSourceDurationMs <= 0 ||
         newSourceStartMs + newSourceDurationMs > assetDurationMs) {
-      return;
+      return null;
     }
     final updatedClip = clip.copyWith(
       endTime: Duration(milliseconds: newEndMs),
@@ -2158,7 +2200,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
         Duration(milliseconds: newEndMs) - clip.startTime,
       ),
     );
-    if (!track.canPlaceClip(updatedClip, ignoringClipId: clip.id)) return;
+    if (!track.canPlaceClip(updatedClip, ignoringClipId: clip.id)) return null;
 
     final nextTracks = timeline.tracks.map((candidateTrack) {
       if (candidateTrack.id == track.id) {
@@ -2221,7 +2263,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
       return candidateTrack;
     }).toList();
 
-    _applyTimeline(timeline.copyWith(tracks: nextTracks));
+    return timeline.copyWith(tracks: nextTracks);
   }
 
   bool _usesSourceBounds(TimelineClip clip) {
@@ -2237,14 +2279,16 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
     );
   }
 
-  void _trimNonBaseClipStart(
+  EditorTimeline? _trimNonBaseClipStart(
     EditorTimeline timeline,
     TimelineTrack track,
     TimelineClip clip,
-    Offset delta,
-  ) {
-    if (track.isLocked) return;
-    final deltaMs = (delta.dx / _pixelsPerSecond * 1000).round();
+    Offset delta, {
+    int? exactDeltaMs,
+  }) {
+    if (track.isLocked) return null;
+    final deltaMs =
+        exactDeltaMs ?? (delta.dx / _pixelsPerSecond * 1000).round();
     final maximumStart =
         clip.endTime.inMilliseconds - _minimumEditableDurationMs(clip);
     final sourceBounded = _usesSourceBounds(clip);
@@ -2276,12 +2320,13 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
     final proposedStart = (clip.startTime.inMilliseconds + deltaMs)
         .clamp(minimumStart, maximumStart)
         .toInt();
-    final newStartMs = _snapEdgeMs(
-      timeline,
-      clip,
-      proposedStart,
-    ).clamp(minimumStart, maximumStart).toInt();
-    if (newStartMs == clip.startTime.inMilliseconds) return;
+    final newStartMs =
+        (exactDeltaMs == null
+                ? _snapEdgeMs(timeline, clip, proposedStart)
+                : proposedStart)
+            .clamp(minimumStart, maximumStart)
+            .toInt();
+    if (newStartMs == clip.startTime.inMilliseconds) return timeline;
 
     final sourceDeltaMs =
         ((newStartMs - clip.startTime.inMilliseconds) * clip.playbackRate)
@@ -2307,7 +2352,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
         Duration(milliseconds: newStartMs - clip.startTime.inMilliseconds),
       ),
     );
-    if (!track.canPlaceClip(updatedClip, ignoringClipId: clip.id)) return;
+    if (!track.canPlaceClip(updatedClip, ignoringClipId: clip.id)) return null;
     final nextStart = Duration(milliseconds: newStartMs);
     final nextTracks = timeline.tracks.map((candidateTrack) {
       if (candidateTrack.id == track.id) {
@@ -2361,17 +2406,19 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
           .toList();
       return candidateTrack.copyWith(clips: nextClips);
     }).toList();
-    _applyTimeline(timeline.copyWith(tracks: nextTracks));
+    return timeline.copyWith(tracks: nextTracks);
   }
 
-  void _trimNonBaseClipEnd(
+  EditorTimeline? _trimNonBaseClipEnd(
     EditorTimeline timeline,
     TimelineTrack track,
     TimelineClip clip,
-    Offset delta,
-  ) {
-    if (track.isLocked) return;
-    final deltaMs = (delta.dx / _pixelsPerSecond * 1000).round();
+    Offset delta, {
+    int? exactDeltaMs,
+  }) {
+    if (track.isLocked) return null;
+    final deltaMs =
+        exactDeltaMs ?? (delta.dx / _pixelsPerSecond * 1000).round();
     final sourceBounded = _usesSourceBounds(clip);
     final compositionEnd = math.max(
       clip.endTime.inMilliseconds,
@@ -2406,12 +2453,13 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
     final proposedEnd = (clip.endTime.inMilliseconds + deltaMs)
         .clamp(minimumEnd, math.max(minimumEnd, maximumEnd))
         .toInt();
-    final newEndMs = _snapEdgeMs(
-      timeline,
-      clip,
-      proposedEnd,
-    ).clamp(minimumEnd, math.max(minimumEnd, maximumEnd)).toInt();
-    if (newEndMs == clip.endTime.inMilliseconds) return;
+    final newEndMs =
+        (exactDeltaMs == null
+                ? _snapEdgeMs(timeline, clip, proposedEnd)
+                : proposedEnd)
+            .clamp(minimumEnd, math.max(minimumEnd, maximumEnd))
+            .toInt();
+    if (newEndMs == clip.endTime.inMilliseconds) return timeline;
 
     final sourceDeltaMs =
         ((newEndMs - clip.endTime.inMilliseconds) * clip.playbackRate).round();
@@ -2432,7 +2480,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
       ),
       effectStack: clip.effectStack.trimmedToDuration(newDuration),
     );
-    if (!track.canPlaceClip(updatedClip, ignoringClipId: clip.id)) return;
+    if (!track.canPlaceClip(updatedClip, ignoringClipId: clip.id)) return null;
     final nextEnd = Duration(milliseconds: newEndMs);
     final nextTracks = timeline.tracks.map((candidateTrack) {
       if (candidateTrack.id == track.id) {
@@ -2486,7 +2534,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
           .toList();
       return candidateTrack.copyWith(clips: nextClips);
     }).toList();
-    _applyTimeline(timeline.copyWith(tracks: nextTracks));
+    return timeline.copyWith(tracks: nextTracks);
   }
 
   void _beginClipTrim(TimelineClip clip, _TrimEdge edge, Offset pointerOrigin) {
@@ -2540,39 +2588,283 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
   }
 
   void _applyClipTrimSession(_ClipTrimSession session) {
-    if (session.track.section == TimelineTrackSection.baseVideo) {
-      if (session.edge == _TrimEdge.start) {
-        _trimBaseClipStart(
-          session.timeline,
-          session.track,
-          session.clip,
-          session.cumulativeDelta,
-        );
-      } else {
-        _trimBaseClipEnd(
-          session.timeline,
-          session.track,
-          session.clip,
-          session.cumulativeDelta,
-        );
-      }
+    final mode = session.timeline.workspaceSettings.trimMode;
+    final EditorTimeline? result;
+    switch (mode) {
+      case TimelineTrimMode.ripple:
+        result = _rippleTrim(session);
+      case TimelineTrimMode.roll:
+        // Without a touching neighbour there is no cut to roll, so the edge
+        // trims normally.
+        result = _rollTrim(session) ?? _standardTrimFor(session);
+      case TimelineTrimMode.standard:
+      case TimelineTrimMode.slide:
+        result = _standardTrimFor(session);
+    }
+    if (result != null) _applyTimeline(result);
+  }
+
+  EditorTimeline? _standardTrimFor(_ClipTrimSession session) => _standardTrim(
+    session.timeline,
+    session.track,
+    session.clip,
+    session.edge,
+    session.cumulativeDelta,
+  );
+
+  EditorTimeline? _standardTrim(
+    EditorTimeline timeline,
+    TimelineTrack track,
+    TimelineClip clip,
+    _TrimEdge edge,
+    Offset delta, {
+    int? exactDeltaMs,
+  }) {
+    final base = track.section == TimelineTrackSection.baseVideo;
+    return switch ((base, edge)) {
+      (true, _TrimEdge.start) => _trimBaseClipStart(
+        timeline,
+        track,
+        clip,
+        delta,
+        exactDeltaMs: exactDeltaMs,
+      ),
+      (true, _TrimEdge.end) => _trimBaseClipEnd(
+        timeline,
+        track,
+        clip,
+        delta,
+        exactDeltaMs: exactDeltaMs,
+      ),
+      (false, _TrimEdge.start) => _trimNonBaseClipStart(
+        timeline,
+        track,
+        clip,
+        delta,
+        exactDeltaMs: exactDeltaMs,
+      ),
+      (false, _TrimEdge.end) => _trimNonBaseClipEnd(
+        timeline,
+        track,
+        clip,
+        delta,
+        exactDeltaMs: exactDeltaMs,
+      ),
+    };
+  }
+
+  int _deltaMsFor(Offset delta) => (delta.dx / _pixelsPerSecond * 1000).round();
+
+  /// Trims one edge of [clipId] by exactly [deltaMs] (no snapping). Returns
+  /// the result and how far the edge actually moved, which can be less when
+  /// the source or a neighbour limits it.
+  (EditorTimeline, int)? _trimExact(
+    EditorTimeline timeline,
+    String clipId,
+    _TrimEdge edge,
+    int deltaMs,
+  ) {
+    final found = _selectedClipSelection(timeline, clipId);
+    if (found == null) return null;
+    if (deltaMs == 0) return (timeline, 0);
+    final result = _standardTrim(
+      timeline,
+      found.$1,
+      found.$2,
+      edge,
+      Offset.zero,
+      exactDeltaMs: deltaMs,
+    );
+    if (result == null) return null;
+    final after = _selectedClipSelection(result, clipId)?.$2;
+    if (after == null) return null;
+    final applied = edge == _TrimEdge.start
+        ? after.startTime - found.$2.startTime
+        : after.endTime - found.$2.endTime;
+    return (result, applied.inMilliseconds);
+  }
+
+  /// Moves one edge and then another by the same amount, shrinking the move
+  /// until both sides can follow it exactly.
+  (EditorTimeline, int)? _pairedTrim(
+    EditorTimeline timeline,
+    (String, _TrimEdge) first,
+    (String, _TrimEdge) second,
+    int deltaMs,
+  ) {
+    var amount = deltaMs;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      final a = _trimExact(timeline, first.$1, first.$2, amount);
+      if (a == null) return null;
+      final b = _trimExact(a.$1, second.$1, second.$2, a.$2);
+      if (b == null) return null;
+      if (b.$2 == a.$2) return b;
+      amount = b.$2;
+    }
+    return null;
+  }
+
+  /// Ripple: the dragged clip changes length and everything after it (on
+  /// this track and sync-locked tracks) moves with the edit, so no gap opens.
+  /// A dragged start edge keeps the clip where it is and trims its head.
+  EditorTimeline? _rippleTrim(_ClipTrimSession session) {
+    final snapshot = session.timeline;
+    final clip = session.clip;
+    final companions = TimelineRipple.withCompanions(snapshot, {clip.id});
+    final movers = TimelineRipple.followers(
+      snapshot,
+      editedTrackIds: {session.track.id},
+      at: clip.endTime,
+      exclude: companions,
+    );
+    final locked = TimelineRipple.lockedTrackHolding(snapshot, movers);
+    if (locked != null) {
+      _notifyTrimBlocked(
+        '${locked.displayName} is locked, so it cannot move to stay in sync.',
+      );
+      return null;
+    }
+    final (lifted, liftedClips) = TimelineRipple.lift(snapshot, movers);
+    if (session.edge == _TrimEdge.end) {
+      final found = _selectedClipSelection(lifted, clip.id);
+      if (found == null) return null;
+      final trimmed = _standardTrim(
+        lifted,
+        found.$1,
+        found.$2,
+        _TrimEdge.end,
+        session.cumulativeDelta,
+      );
+      final after = trimmed == null
+          ? null
+          : _selectedClipSelection(trimmed, clip.id)?.$2;
+      if (trimmed == null || after == null) return null;
+      final delta = after.endTime - clip.endTime;
+      return TimelineRipple.place(
+        trimmed,
+        liftedClips,
+        delta,
+        overlapBaseline: snapshot,
+      )?.copyWith(
+        markers: TimelineRipple.shiftMarkers(
+          snapshot.markers,
+          clip.endTime,
+          delta,
+        ),
+      );
+    }
+
+    // Start edge. Make room on the left first so the head can also grow,
+    // trim, then put the clip back at its original start.
+    final requestedMs = _deltaMsFor(session.cumulativeDelta);
+    final room = Duration(milliseconds: math.max(0, -requestedMs));
+    final opened = TimelineRipple.shift(lifted, companions, room);
+    if (opened == null) return null;
+    final trimmed = _trimExact(opened, clip.id, _TrimEdge.start, requestedMs);
+    if (trimmed == null) return null;
+    final applied = Duration(milliseconds: trimmed.$2);
+    final settled = TimelineRipple.shift(
+      trimmed.$1,
+      TimelineRipple.withCompanions(trimmed.$1, {clip.id}),
+      -(room + applied),
+    );
+    if (settled == null) return null;
+    return TimelineRipple.place(
+      settled,
+      liftedClips,
+      -applied,
+      overlapBaseline: snapshot,
+    )?.copyWith(
+      markers: TimelineRipple.shiftMarkers(
+        snapshot.markers,
+        clip.endTime,
+        -applied,
+      ),
+    );
+  }
+
+  /// Roll: moves the cut between the dragged clip and the clip it touches,
+  /// so one gets longer and the other shorter by the same amount.
+  EditorTimeline? _rollTrim(_ClipTrimSession session) {
+    final before = session.edge == _TrimEdge.start;
+    final neighbour = TimelineRipple.touchingNeighbour(
+      session.track,
+      session.clip,
+      before: before,
+    );
+    if (neighbour == null) return null;
+    final left = before ? neighbour : session.clip;
+    final right = before ? session.clip : neighbour;
+    final cutMs = left.endTime.inMilliseconds;
+    final proposed = cutMs + _deltaMsFor(session.cumulativeDelta);
+    final deltaMs = _snapEdgeMs(session.timeline, left, proposed) - cutMs;
+    if (deltaMs == 0) return session.timeline;
+    // Shrink first so the other side has room to grow.
+    final result = deltaMs > 0
+        ? _pairedTrim(
+            session.timeline,
+            (right.id, _TrimEdge.start),
+            (left.id, _TrimEdge.end),
+            deltaMs,
+          )
+        : _pairedTrim(
+            session.timeline,
+            (left.id, _TrimEdge.end),
+            (right.id, _TrimEdge.start),
+            deltaMs,
+          );
+    return result?.$1;
+  }
+
+  /// Slide: moves a clip between the two clips it touches. The one before
+  /// it gets longer or shorter, the one after it the opposite, and the clip
+  /// keeps its length and content. Returns null when the clip does not
+  /// touch a clip on both sides.
+  EditorTimeline? _slideClip(
+    EditorTimeline snapshot,
+    TimelineTrack track,
+    TimelineClip clip,
+    Offset delta,
+  ) {
+    if (track.isLocked) return null;
+    final previous = TimelineRipple.touchingNeighbour(
+      track,
+      clip,
+      before: true,
+    );
+    final next = TimelineRipple.touchingNeighbour(track, clip, before: false);
+    if (previous == null || next == null) return null;
+    final proposed = clip.startTime.inMilliseconds + _deltaMsFor(delta);
+    final deltaMs =
+        _snapEdgeMs(snapshot, clip, proposed) - clip.startTime.inMilliseconds;
+    if (deltaMs == 0) return snapshot;
+    final companions = TimelineRipple.withCompanions(snapshot, {clip.id});
+    final (lifted, liftedClips) = TimelineRipple.lift(snapshot, companions);
+    final result = _pairedTrim(
+      lifted,
+      (previous.id, _TrimEdge.end),
+      (next.id, _TrimEdge.start),
+      deltaMs,
+    );
+    if (result == null) return null;
+    return TimelineRipple.place(
+      result.$1,
+      liftedClips,
+      Duration(milliseconds: result.$2),
+      overlapBaseline: snapshot,
+    );
+  }
+
+  DateTime? _lastTrimBlockedNotice;
+
+  void _notifyTrimBlocked(String message) {
+    final now = DateTime.now();
+    final last = _lastTrimBlockedNotice;
+    if (last != null && now.difference(last) < const Duration(seconds: 3)) {
       return;
     }
-    if (session.edge == _TrimEdge.start) {
-      _trimNonBaseClipStart(
-        session.timeline,
-        session.track,
-        session.clip,
-        session.cumulativeDelta,
-      );
-    } else {
-      _trimNonBaseClipEnd(
-        session.timeline,
-        session.track,
-        session.clip,
-        session.cumulativeDelta,
-      );
-    }
+    _lastTrimBlockedNotice = now;
+    SnackBarHelper.showInfo(context, message);
   }
 
   void _endClipTrim() {
@@ -2737,6 +3029,99 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
     color: color,
     isActive: isActive,
   );
+
+  static IconData _trimModeIcon(TimelineTrimMode mode) => switch (mode) {
+    TimelineTrimMode.standard => Icons.straighten_rounded,
+    TimelineTrimMode.ripple => Icons.compress_rounded,
+    TimelineTrimMode.roll => Icons.swap_horiz_rounded,
+    TimelineTrimMode.slide => Icons.multiple_stop_rounded,
+  };
+
+  static String _trimModeLabel(TimelineTrimMode mode) => switch (mode) {
+    TimelineTrimMode.standard => 'Standard',
+    TimelineTrimMode.ripple => 'Ripple',
+    TimelineTrimMode.roll => 'Roll',
+    TimelineTrimMode.slide => 'Slide',
+  };
+
+  static String _trimModeDescription(TimelineTrimMode mode) => switch (mode) {
+    TimelineTrimMode.standard => 'Only the clip you drag changes.',
+    TimelineTrimMode.ripple => 'Later clips move along, so no gap opens.',
+    TimelineTrimMode.roll => 'Moves the cut between two touching clips.',
+    TimelineTrimMode.slide => 'Moves a clip between its two neighbours.',
+  };
+
+  Future<void> _showTrimModeMenu(
+    BuildContext buttonContext,
+    TimelineTrimMode current,
+  ) async {
+    final box = buttonContext.findRenderObject() as RenderBox?;
+    final overlay =
+        Overlay.of(buttonContext).context.findRenderObject() as RenderBox?;
+    if (box == null || overlay == null) return;
+    final topLeft = box.localToGlobal(Offset.zero, ancestor: overlay);
+    final chosen = await showMenu<TimelineTrimMode>(
+      context: buttonContext,
+      color: kSurfaceElevated,
+      constraints: const BoxConstraints(maxWidth: 320),
+      position: RelativeRect.fromLTRB(
+        topLeft.dx,
+        topLeft.dy + box.size.height,
+        math.max(0, overlay.size.width - topLeft.dx - box.size.width),
+        0,
+      ),
+      items: [
+        for (final mode in TimelineTrimMode.values)
+          PopupMenuItem(
+            key: ValueKey('timeline_trim_mode_${mode.name}'),
+            value: mode,
+            height: 60,
+            child: Row(
+              children: [
+                Icon(
+                  _trimModeIcon(mode),
+                  size: 20,
+                  color: mode == current ? kAccent : kTextSecondary,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _trimModeLabel(mode),
+                        style: TextStyle(
+                          color: mode == current ? kAccent : kTextPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        _trimModeDescription(mode),
+                        style: const TextStyle(
+                          color: kTextSecondary,
+                          fontSize: 12,
+                          height: 1.3,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (mode == current)
+                  const Padding(
+                    padding: EdgeInsets.only(left: 8),
+                    child: Icon(Icons.check_rounded, size: 18, color: kAccent),
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+    if (chosen == null || chosen == current || !mounted) return;
+    _updateWorkspace((settings) => settings.copyWith(trimMode: chosen));
+  }
 
   Widget _toolbarDivider() {
     return Container(
@@ -3077,6 +3462,23 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
                     ),
                     isActive: workspace.snapping.enabled,
                   ),
+                  Builder(
+                    builder: (buttonContext) => KeyedSubtree(
+                      key: const ValueKey('timeline_trim_mode'),
+                      child: _buildToolbarButton(
+                        icon: _trimModeIcon(workspace.trimMode),
+                        tooltip:
+                            'Trim mode: '
+                            '${_trimModeLabel(workspace.trimMode)}',
+                        onPressed: () => _showTrimModeMenu(
+                          buttonContext,
+                          workspace.trimMode,
+                        ),
+                        isActive:
+                            workspace.trimMode != TimelineTrimMode.standard,
+                      ),
+                    ),
+                  ),
                   _buildToolbarButton(
                     icon: Icons.space_bar_rounded,
                     tooltip: 'Work area',
@@ -3213,19 +3615,6 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
                               ),
                             ),
                             isActive: workspace.autoFollowPlayhead,
-                          ),
-                          _buildToolbarButton(
-                            icon: Icons.compress_rounded,
-                            tooltip: _rippleEditingEnabled
-                                ? 'Turn ripple editing off'
-                                : 'Turn ripple editing on',
-                            onPressed: () {
-                              setState(
-                                () => _rippleEditingEnabled =
-                                    !_rippleEditingEnabled,
-                              );
-                            },
-                            isActive: _rippleEditingEnabled,
                           ),
                           _buildToolbarButton(
                             icon: Icons.center_focus_strong_rounded,
@@ -3922,7 +4311,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
   }
 }
 
-enum _TrackQuickAction { visibility, mute, solo, lock, delete }
+enum _TrackQuickAction { visibility, mute, solo, lock, syncLock, delete }
 
 enum _ClipLongPressAction { convertToOverlay }
 
@@ -3931,10 +4320,14 @@ class _TrackActionMenuItem extends StatelessWidget {
   final String label;
   final Color color;
 
+  /// Non-null for an on/off setting: shows a tick when on.
+  final bool? checked;
+
   const _TrackActionMenuItem({
     required this.icon,
     required this.label,
     this.color = kTextPrimary,
+    this.checked,
   });
 
   @override
@@ -3944,7 +4337,18 @@ class _TrackActionMenuItem extends StatelessWidget {
       children: [
         Icon(icon, size: 19, color: color),
         const SizedBox(width: 10),
-        Text(label, style: TextStyle(color: color)),
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: color),
+          ),
+        ),
+        if (checked != null) ...[
+          const SizedBox(width: 10),
+          Icon(checked! ? Icons.check_rounded : null, size: 18, color: kAccent),
+        ],
       ],
     );
   }
@@ -4618,7 +5022,18 @@ class _TimelineLane extends StatelessWidget {
       ...visibleClips.where((clip) => !selectedForPaint(clip)),
       ...visibleClips.where(selectedForPaint),
     ];
-    final transitionSources = _visibleTransitionSources();
+    // The selected clip's trim handles sit on its cuts, and a transition
+    // button there would swallow the drag. Its transitions stay one tap away
+    // in the clip's actions.
+    final transitionSources = _visibleTransitionSources().where((clip) {
+      if (track.isLocked) return true;
+      final index = sortedClips.indexOf(clip);
+      final next = index >= 0 && index + 1 < sortedClips.length
+          ? sortedClips[index + 1]
+          : null;
+      return !selectedForPaint(clip) &&
+          (next == null || !selectedForPaint(next));
+    }).toList();
 
     return _DoubleTapTrackSurface(
       onTap: onTrackTap,

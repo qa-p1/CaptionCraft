@@ -11,6 +11,7 @@ import '../providers/editor_provider.dart';
 import '../providers/subtitle_provider.dart';
 import 'timeline_keyframe_editing.dart';
 import 'timeline_range_removal.dart';
+import 'timeline_ripple.dart';
 import 'timeline_speed_ramp.dart';
 
 /// Commands that can be issued by the timeline, keyboard router, menus, and
@@ -291,10 +292,24 @@ class TimelineEditorController extends ChangeNotifier {
 
   bool deleteSelection({bool ripple = false}) {
     if (ripple) {
-      if (!canExecute(TimelineEditorCommand.rippleDelete)) return false;
+      if (!canExecute(TimelineEditorCommand.rippleDelete)) {
+        final reason = rippleDeleteBlocker;
+        if (reason != null) _feedback(reason);
+        return false;
+      }
       return _delete(ripple: true);
     }
     if (!canExecute(TimelineEditorCommand.delete)) return false;
+    // In ripple mode a delete closes its gap too, when it can.
+    if (_editorState.timeline.workspaceSettings.trimMode ==
+            TimelineTrimMode.ripple &&
+        _selectedClipsWithTracks.isNotEmpty) {
+      if (_canRippleDelete) return _delete(ripple: true);
+      final reason = rippleDeleteBlocker;
+      final deleted = _delete();
+      if (deleted && reason != null) _feedback('Gap left open. $reason');
+      return deleted;
+    }
     return _delete();
   }
 
@@ -693,33 +708,83 @@ class TimelineEditorController extends ChangeNotifier {
         (selected.first.$2.endTime - position).inMilliseconds >= 100;
   }
 
-  bool get _canRippleDelete {
+  bool get _canRippleDelete => _planRippleDelete().timeline != null;
+
+  /// Why ripple delete cannot run on the current selection, or null when it
+  /// can.
+  String? get rippleDeleteBlocker => _planRippleDelete().blocker;
+
+  /// Removes the selection and moves later clips back by its length, on the
+  /// edited tracks and on sync-locked tracks (see [TimelineRipple]).
+  ({EditorTimeline? timeline, String? blocker}) _planRippleDelete() {
     final selected = _selectedClipsWithTracks;
-    final closure = _expandedSelectionEntries(selected);
-    if (selected.isEmpty ||
-        closure.isEmpty ||
-        closure.any((entry) => entry.$1.isLocked)) {
-      return false;
+    if (selected.isEmpty) {
+      return (timeline: null, blocker: 'Select a clip to ripple delete.');
     }
-    final ids = closure.map((entry) => entry.$2.id).toSet();
-    final all = _allClipsWithTracks;
+    final closure = _expandedSelectionEntries(selected);
+    final lockedOwn = closure.where((entry) => entry.$1.isLocked).firstOrNull;
+    if (lockedOwn != null) {
+      return (
+        timeline: null,
+        blocker: 'Unlock ${lockedOwn.$1.displayName} to delete from it.',
+      );
+    }
     final rangeStart = selected
         .map((entry) => entry.$2.startTime)
         .reduce((a, b) => a < b ? a : b);
     final rangeEnd = selected
         .map((entry) => entry.$2.endTime)
         .reduce((a, b) => a > b ? a : b);
-    for (final entry in all) {
-      final clip = entry.$2;
-      if (ids.contains(clip.id)) {
-        if (entry.$1.isLocked) return false;
-        continue;
-      }
-      final intersects = clip.startTime < rangeEnd && clip.endTime > rangeStart;
-      if (intersects) return false;
-      if (clip.startTime >= rangeEnd && entry.$1.isLocked) return false;
+    if (rangeEnd <= rangeStart) return (timeline: null, blocker: null);
+    final timeline = _editorState.timeline;
+    final ids = closure.map((entry) => entry.$2.id).toSet();
+    final (remaining, _) = TimelineRipple.lift(timeline, ids);
+    final editedTracks = closure.map((entry) => entry.$1.id).toSet();
+    final movers = TimelineRipple.followers(
+      remaining,
+      editedTrackIds: editedTracks,
+      at: rangeEnd,
+    );
+    final locked = TimelineRipple.lockedTrackHolding(remaining, movers);
+    if (locked != null) {
+      return (
+        timeline: null,
+        blocker:
+            '${locked.displayName} is locked, so it cannot move to stay in '
+            'sync. Unlock it or turn off its sync lock.',
+      );
     }
-    return rangeEnd > rangeStart;
+    final shifted = TimelineRipple.shift(
+      remaining,
+      movers,
+      -(rangeEnd - rangeStart),
+    );
+    if (shifted == null) {
+      final following = TimelineRipple.followingTrackIds(
+        remaining,
+        editedTracks,
+      );
+      final culprit = remaining.tracks
+          .where(
+            (track) =>
+                following.contains(track.id) &&
+                track.clips.any(
+                  (clip) =>
+                      !movers.contains(clip.id) &&
+                      clip.startTime < rangeEnd &&
+                      clip.endTime > rangeStart,
+                ),
+          )
+          .firstOrNull;
+      return (
+        timeline: null,
+        blocker: culprit == null
+            ? 'Closing this gap would overlap other clips.'
+            : '${culprit.displayName} has a clip across this range. Turn off '
+                  'its sync lock to close the gap without moving it.',
+      );
+    }
+    return (timeline: shifted, blocker: null);
   }
 
   bool _delete({bool ripple = false}) {
@@ -770,22 +835,14 @@ class TimelineEditorController extends ChangeNotifier {
         .map((entry) => entry.$2.endTime)
         .reduce((a, b) => a > b ? a : b);
     final rippleDuration = rangeEnd - rangeStart;
-    final nextTracks = timeline.tracks.map((track) {
-      var nextClips = track.clips
-          .where((clip) => !selectedIds.contains(clip.id))
-          .toList();
-      if (ripple) {
-        nextClips = nextClips.map((clip) {
-          if (clip.startTime < rangeEnd) return clip;
-          return clip.copyWith(
-            startTime: clip.startTime - rippleDuration,
-            endTime: clip.endTime - rippleDuration,
-          );
-        }).toList();
-      }
-      nextClips.sort((a, b) => a.startTime.compareTo(b.startTime));
-      return track.copyWith(clips: nextClips);
-    }).toList();
+    final List<TimelineTrack> nextTracks;
+    if (ripple) {
+      final planned = _planRippleDelete().timeline;
+      if (planned == null) return false;
+      nextTracks = planned.tracks;
+    } else {
+      nextTracks = TimelineRipple.lift(timeline, selectedIds).$1.tracks;
+    }
     Duration? ripplePosition(Duration? position) {
       if (position == null || position <= rangeStart) return position;
       if (position < rangeEnd) return rangeStart;
