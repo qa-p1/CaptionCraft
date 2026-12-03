@@ -371,11 +371,7 @@ class AssetPackDownloadPanel extends StatelessWidget {
     final version = model.version?.trim();
     if (version != null && version.isNotEmpty) {
       facts.add(
-        _Fact(
-          label: 'Version',
-          value: version,
-          icon: Icons.sell_outlined,
-        ),
+        _Fact(label: 'Version', value: version, icon: Icons.sell_outlined),
       );
     }
     final assetCount = model.assetCount;
