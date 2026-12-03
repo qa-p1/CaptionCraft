@@ -45,6 +45,7 @@ import 'package:caption_craft/features/editor/widgets/discover_sheet.dart';
 import 'package:caption_craft/features/editor/widgets/source_media_dialog.dart';
 import 'package:caption_craft/features/editor/screens/teleprompter_screen.dart';
 import 'dart:convert';
+import 'package:caption_craft/features/editor/widgets/asset_pack_download_panel.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -977,6 +978,60 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 300));
     await shot(tester, 'teleprompter');
+  });
+
+  testWidgets('asset pack panel', (tester) async {
+    const base = AssetPackDownloadViewModel(
+      packId: 'overlays',
+      title: 'Overlays',
+      description: 'Light leaks, film grain and dust for any edit.',
+      stage: AssetPackPanelStage.available,
+      version: '2026.11',
+      assetCount: 148,
+      downloadBytes: 412000000,
+      temporarySpaceBytes: 980000000,
+      icon: Icons.layers_outlined,
+    );
+    final states = {
+      'available': base,
+      'downloading': AssetPackDownloadViewModel(
+        packId: base.packId,
+        title: base.title,
+        description: base.description,
+        stage: AssetPackPanelStage.downloading,
+        version: base.version,
+        assetCount: base.assetCount,
+        downloadBytes: base.downloadBytes,
+        receivedBytes: 168000000,
+        totalBytes: 412000000,
+        partIndex: 1,
+        partCount: 3,
+        icon: base.icon,
+      ),
+      'failed': AssetPackDownloadViewModel(
+        packId: base.packId,
+        title: base.title,
+        description: base.description,
+        stage: AssetPackPanelStage.failed,
+        version: base.version,
+        errorMessage: 'The download was interrupted. Check your connection.',
+        icon: base.icon,
+      ),
+    };
+    for (final entry in states.entries) {
+      await pumpScreen(
+        tester,
+        Scaffold(
+          body: AssetPackDownloadPanel(
+            model: entry.value,
+            onDownload: () {},
+            onStop: () {},
+            onRetry: () {},
+          ),
+        ),
+      );
+      await shot(tester, 'asset-pack-${entry.key}');
+    }
   });
 }
 

@@ -374,7 +374,7 @@ class AssetPackDownloadPanel extends StatelessWidget {
         _Fact(
           label: 'Version',
           value: version,
-          icon: Icons.new_releases_outlined,
+          icon: Icons.sell_outlined,
         ),
       );
     }
