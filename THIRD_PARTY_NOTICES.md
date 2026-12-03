@@ -31,6 +31,7 @@ must not be described as an LGPL-only binary. See
 | Android | Maven `com.antonkarpenko:ffmpeg-kit-full-gpl:2.2.1` |
 | iOS | `ffmpeg-kit-ios-full-gpl-8.1.2.zip` |
 | Windows | `ffmpeg-kit-windows-x86_64-full-gpl-8.1.2.zip` |
+| Linux | `ffmpeg-kit-linux-x86_64-full-gpl-8.1.2.tar.gz` (downloaded by the plugin's CMake) |
 
 The iOS/Windows inputs come from
 [`8.1.2-full-gpl`](https://github.com/sk3llo/ffmpeg_kit_flutter/releases/tag/8.1.2-full-gpl),
@@ -60,6 +61,25 @@ The Maven 2.2.1 `-sources.jar` was also inspected: it contains 32 Java source
 files, but no native C/C++ sources, patches or native build scripts. Its POM
 describes FFmpeg 8.1.1 and points to an unavailable hyphenated GitHub repository.
 The Java source JAR alone does not resolve the native-source prerequisite.
+
+### Linux bundle extras
+
+The Linux FFmpegKit build links three codec libraries that it expects from
+Ubuntu 22.04. The Linux workflow copies them, unmodified, from that release's
+packages into the bundle's `lib/`:
+
+| Library | Ubuntu 22.04 package | License |
+| --- | --- | --- |
+| `libvpx.so.7` | `libvpx7` | BSD-3-Clause |
+| `libopencore-amrnb.so.0` | `libopencore-amrnb0` | Apache-2.0 |
+| `libvo-amrwbenc.so.0` | `libvo-amrwbenc0` | Apache-2.0 |
+
+Their sources are available from the corresponding Ubuntu source packages.
+
+Linux video preview uses `video_player_media_kit`/`media_kit` (MIT) on top of
+the system's **libmpv**, which is not bundled: users install it from their
+distribution (`libmpv2` on Debian/Ubuntu) under its own license. GTK,
+libsecret and json-glib are likewise system libraries.
 
 ## Media and fonts
 
