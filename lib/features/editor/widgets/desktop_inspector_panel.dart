@@ -264,6 +264,9 @@ class _DesktopInspectorPanelState extends State<DesktopInspectorPanel> {
     final volume = clip.volumeAt(widget.playheadPosition);
     final visual = clip.supportsTransform;
     final selectedTrackName = widget.track?.name ?? 'Selected item';
+    final isWords =
+        clip.type == TimelineTrackType.subtitle ||
+        clip.type == TimelineTrackType.text;
 
     return ColoredBox(
       color: kSurface,
@@ -272,6 +275,11 @@ class _DesktopInspectorPanelState extends State<DesktopInspectorPanel> {
         children: [
           _buildSelectionHeader(clip, selectedTrackName),
           const SizedBox(height: 8),
+          // Words come first for text: it is what people select them to edit.
+          if (isWords) ...[
+            _buildCaptionsSection(clip),
+            const SizedBox(height: 6),
+          ],
           if (visual) ...[
             _buildTransformSection(clip, transform),
             const SizedBox(height: 6),
@@ -282,11 +290,6 @@ class _DesktopInspectorPanelState extends State<DesktopInspectorPanel> {
           const SizedBox(height: 6),
           if (widget.canAdjustAudio || clip.type == TimelineTrackType.audio)
             _buildAudioSection(clip, volume),
-          if (clip.type == TimelineTrackType.subtitle ||
-              clip.type == TimelineTrackType.text) ...[
-            const SizedBox(height: 6),
-            _buildCaptionsSection(clip),
-          ],
           const SizedBox(height: 6),
           _buildActionsSection(clip),
         ],
@@ -319,7 +322,7 @@ class _DesktopInspectorPanelState extends State<DesktopInspectorPanel> {
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: kTextSecondary,
-                  fontSize: 10,
+                  fontSize: 12.5,
                   height: 1.3,
                 ),
               ),
@@ -360,7 +363,7 @@ class _DesktopInspectorPanelState extends State<DesktopInspectorPanel> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontSize: 11,
+                    fontSize: 12.5,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
@@ -371,7 +374,7 @@ class _DesktopInspectorPanelState extends State<DesktopInspectorPanel> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: locked ? kWarning : kTextSecondary,
-                    fontSize: 9,
+                    fontSize: 11.5,
                   ),
                 ),
               ],
@@ -440,7 +443,7 @@ class _DesktopInspectorPanelState extends State<DesktopInspectorPanel> {
                 label: 'Scale',
                 controller: _scaleController,
                 focusNode: _scaleFocusNode,
-                suffix: '×',
+                suffix: '',
                 enabled: enabled,
                 onSubmitted: (value) => _submitTransform(
                   value,
@@ -465,20 +468,6 @@ class _DesktopInspectorPanelState extends State<DesktopInspectorPanel> {
             ),
           ],
         ),
-        const SizedBox(height: 6),
-        _numberField(
-          label: 'Opacity',
-          controller: _opacityController,
-          focusNode: _opacityFocusNode,
-          suffix: '%',
-          enabled: enabled,
-          onSubmitted: (value) => _submitTransform(
-            value,
-            (current, parsed) => current.copyWith(
-              opacity: (parsed / 100).clamp(0.0, 1.0).toDouble(),
-            ),
-          ),
-        ),
         const SizedBox(height: 7),
         _sliderRow(
           label: 'Opacity',
@@ -495,28 +484,12 @@ class _DesktopInspectorPanelState extends State<DesktopInspectorPanel> {
           ),
           onChangeEnd: (_) => widget.onTransformGestureEnd?.call(),
         ),
-        const SizedBox(height: 7),
-        _sliderRow(
-          label: 'Scale',
-          valueLabel: '${transform.scale.toStringAsFixed(2)}×',
-          value: transform.scale.clamp(0.05, 4.0),
-          enabled: enabled,
-          min: 0.05,
-          max: 4,
-          divisions: 395,
-          onChangeStart: (_) => widget.onTransformGestureStart?.call(),
-          onChanged: (value) => widget.onTransformChanged?.call(
-            (current) => current.copyWith(scale: value),
-            false,
-          ),
-          onChangeEnd: (_) => widget.onTransformGestureEnd?.call(),
-        ),
         const SizedBox(height: 8),
         Text(
           'Fit mode',
           style: const TextStyle(
             color: kTextSecondary,
-            fontSize: 9,
+            fontSize: 11.5,
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -537,7 +510,7 @@ class _DesktopInspectorPanelState extends State<DesktopInspectorPanel> {
                     vertical: -3,
                   ),
                   labelStyle: const TextStyle(
-                    fontSize: 9,
+                    fontSize: 11.5,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -550,7 +523,7 @@ class _DesktopInspectorPanelState extends State<DesktopInspectorPanel> {
             Expanded(
               child: _smallAction(
                 icon: Icons.flip_rounded,
-                label: 'Mirror',
+                label: 'Flip H',
                 active: transform.flipX,
                 enabled: enabled,
                 onTap: widget.onToggleFlipX,
@@ -622,6 +595,7 @@ class _DesktopInspectorPanelState extends State<DesktopInspectorPanel> {
     return _section(
       title: 'Audio',
       icon: Icons.graphic_eq_rounded,
+      initiallyExpanded: clip.type == TimelineTrackType.audio,
       children: [
         _sliderRow(
           label: 'Volume',
@@ -669,6 +643,7 @@ class _DesktopInspectorPanelState extends State<DesktopInspectorPanel> {
     return _section(
       title: isCaption ? 'Caption' : 'Text',
       icon: isCaption ? Icons.closed_caption_outlined : Icons.title_rounded,
+      initiallyExpanded: true,
       children: [
         Text(
           clip.text ?? clip.label,
@@ -676,7 +651,7 @@ class _DesktopInspectorPanelState extends State<DesktopInspectorPanel> {
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(
             color: kTextPrimary,
-            fontSize: 11,
+            fontSize: 12.5,
             height: 1.25,
           ),
         ),
@@ -792,13 +767,15 @@ class _DesktopInspectorPanelState extends State<DesktopInspectorPanel> {
         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
         child: ExpansionTile(
           initiallyExpanded: initiallyExpanded,
+          expandedAlignment: Alignment.centerLeft,
+          expandedCrossAxisAlignment: CrossAxisAlignment.start,
           tilePadding: const EdgeInsets.symmetric(horizontal: 10),
           childrenPadding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
           visualDensity: const VisualDensity(vertical: -3),
           leading: Icon(icon, size: 17, color: kTextSecondary),
           title: Text(
             title,
-            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
           ),
           children: children,
         ),
@@ -828,7 +805,7 @@ class _DesktopInspectorPanelState extends State<DesktopInspectorPanel> {
                 label,
                 style: const TextStyle(
                   color: kTextSecondary,
-                  fontSize: 9,
+                  fontSize: 11.5,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -837,7 +814,7 @@ class _DesktopInspectorPanelState extends State<DesktopInspectorPanel> {
               valueLabel,
               style: const TextStyle(
                 color: kTextPrimary,
-                fontSize: 9,
+                fontSize: 11.5,
                 fontWeight: FontWeight.w800,
               ),
             ),
@@ -872,7 +849,7 @@ class _DesktopInspectorPanelState extends State<DesktopInspectorPanel> {
     required ValueChanged<String> onSubmitted,
   }) {
     _commitCallbacks[focusNode] = onSubmitted;
-    return Focus(
+    final field = Focus(
       onFocusChange: (focused) {
         if (focused) _beginEditing(focusNode);
       },
@@ -886,7 +863,11 @@ class _DesktopInspectorPanelState extends State<DesktopInspectorPanel> {
           signed: true,
         ),
         textInputAction: TextInputAction.done,
-        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700),
+        style: const TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          fontFeatures: [FontFeature.tabularFigures()],
+        ),
         onSubmitted: (value) {
           _editingOriginals.remove(focusNode);
           onSubmitted(value);
@@ -897,14 +878,34 @@ class _DesktopInspectorPanelState extends State<DesktopInspectorPanel> {
           if (focusNode.hasFocus) focusNode.unfocus();
         },
         decoration: InputDecoration(
-          labelText: label,
           suffixText: suffix.isEmpty ? null : suffix,
           isDense: true,
           contentPadding: const EdgeInsets.symmetric(
-            horizontal: 8,
-            vertical: 8,
+            horizontal: 10,
+            vertical: 9,
           ),
         ),
+      ),
+    );
+    // A label above the field never clips the way a floating label does at
+    // the top of a section.
+    return Semantics(
+      label: label,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              color: kTextSecondary,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 4),
+          field,
+        ],
       ),
     );
   }
@@ -939,7 +940,11 @@ class _DesktopInspectorPanelState extends State<DesktopInspectorPanel> {
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
         foregroundColor: active ? kAccent : kTextPrimary,
         side: BorderSide(color: active ? kAccent : kBorder),
-        textStyle: const TextStyle(fontSize: 9, fontWeight: FontWeight.w700),
+        textStyle: const TextStyle(
+          fontFamily: kFontFamily,
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }
@@ -964,7 +969,7 @@ class _DesktopInspectorPanelState extends State<DesktopInspectorPanel> {
       title: Text(
         title,
         style: TextStyle(
-          fontSize: 10,
+          fontSize: 12.5,
           fontWeight: FontWeight.w700,
           color: active ? kTextPrimary : kTextTertiary,
         ),

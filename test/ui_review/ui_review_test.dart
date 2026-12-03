@@ -35,6 +35,7 @@ import 'package:caption_craft/features/home/screens/processing_screen.dart';
 import 'package:caption_craft/features/settings/screens/api_settings_screen.dart';
 import 'package:caption_craft/shared/models/processing_state.dart';
 import 'package:caption_craft/shared/models/project_model.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -606,6 +607,57 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await shot(tester, 'timeline-track-menu');
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('desktop editor', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    try {
+      final project = sampleProjects()[2];
+      final container = ProviderContainer(
+        overrides: [currentUserProvider.overrideWithValue(null)],
+      );
+      addTearDown(container.dispose);
+      tester.view.devicePixelRatio = 1.5;
+      tester.view.physicalSize = const Size(1440, 900) * 1.5;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: RepaintBoundary(
+            key: _rootKey,
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: AppTheme.darkTheme,
+              home: EditorScreen(project: project),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 650));
+      await shot(tester, 'desktop-editor');
+      final timeline = container.read(editorProvider).timeline;
+      final video = timeline.tracks
+          .expand((track) => track.clips)
+          .firstWhere((clip) => clip.type == TimelineTrackType.video);
+      container.read(editorProvider.notifier)
+        ..selectTrack(video.trackId)
+        ..selectClip(video.id);
+      await tester.pump(const Duration(milliseconds: 400));
+      await shot(tester, 'desktop-editor-clip');
+      final caption = timeline.tracks
+          .expand((track) => track.clips)
+          .firstWhere((clip) => clip.type == TimelineTrackType.subtitle);
+      container.read(editorProvider.notifier)
+        ..selectTrack(caption.trackId)
+        ..selectClip(caption.id);
+      await tester.pump(const Duration(milliseconds: 400));
+      await shot(tester, 'desktop-editor-caption');
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 }
 

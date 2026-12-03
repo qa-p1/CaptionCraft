@@ -191,7 +191,8 @@ void main() {
       ),
     );
     final fields = find.byType(TextField);
-    expect(fields, findsNWidgets(5));
+    // Position X/Y, scale and rotation; opacity is a slider.
+    expect(fields, findsNWidgets(4));
     TextEditingController controllerAt(int index) =>
         tester.widget<TextField>(fields.at(index)).controller!;
 
@@ -220,7 +221,7 @@ void main() {
 
     await tester.tap(fields.at(3));
     await tester.enterText(fields.at(3), 'NaN');
-    await tester.tap(fields.at(4));
+    await tester.tap(fields.at(0));
     await tester.pump();
     expect(controllerAt(3).text, '45');
   });

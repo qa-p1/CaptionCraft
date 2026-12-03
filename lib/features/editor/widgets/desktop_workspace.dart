@@ -291,7 +291,11 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
           foregroundColor: selected ? kTextPrimary : kTextSecondary,
           backgroundColor: selected ? kAccent.withValues(alpha: 0.12) : null,
           padding: const EdgeInsets.symmetric(horizontal: 7),
-          textStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+          textStyle: const TextStyle(
+            fontFamily: kFontFamily,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ),
     );

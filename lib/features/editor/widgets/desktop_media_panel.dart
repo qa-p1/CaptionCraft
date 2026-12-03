@@ -553,12 +553,33 @@ class _DesktopMediaPanelState extends State<DesktopMediaPanel> {
               ),
               ?trailing,
               if (usage > 0)
-                Text(
-                  '$usage×',
-                  style: const TextStyle(
-                    color: kTextTertiary,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
+                Tooltip(
+                  message:
+                      'Used $usage ${usage == 1 ? 'time' : 'times'} '
+                      'in the timeline',
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 4),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.check_circle_outline_rounded,
+                          size: 15,
+                          color: kTextSecondary,
+                        ),
+                        if (usage > 1) ...[
+                          const SizedBox(width: 2),
+                          Text(
+                            '$usage',
+                            style: const TextStyle(
+                              color: kTextSecondary,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
             ],
