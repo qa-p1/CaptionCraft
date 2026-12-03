@@ -57,6 +57,7 @@ void main() {
       'SpaceMono': 'assets/fonts/SpaceMono-Regular.ttf',
       'Poppins': 'assets/fonts/Poppins-Regular.ttf',
       'Montserrat': 'assets/fonts/Montserrat-Variable.ttf',
+      'Playfair Display': 'assets/fonts/PlayfairDisplay-Variable.ttf',
       'MaterialIcons': 'fonts/MaterialIcons-Regular.otf',
     }.entries) {
       final loader = FontLoader(font.key)..addFont(rootBundle.load(font.value));
@@ -412,6 +413,65 @@ void main() {
       'arrange',
     ]) {
       await openCategory('dock_primary_$category', 'editor-clip-$category');
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('caption surfaces', (tester) async {
+    final project = sampleProjects().first;
+    final container = ProviderContainer(
+      overrides: [currentUserProvider.overrideWithValue(null)],
+    );
+    addTearDown(container.dispose);
+    useViewSize(tester, _phone);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: RepaintBoundary(
+          key: _rootKey,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.darkTheme,
+            home: EditorScreen(project: project),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 650));
+    final timeline = container.read(editorProvider).timeline;
+    final cueTrack = timeline.tracks.firstWhere(
+      (track) => track.type == TimelineTrackType.subtitle,
+    );
+    final cue = cueTrack.clips.first;
+    container.read(editorProvider.notifier)
+      ..selectTrack(cueTrack.id)
+      ..selectClip(cue.id);
+    await tester.pump(const Duration(milliseconds: 400));
+    await shot(tester, 'captions-cue-selected');
+
+    await tester.tap(find.byKey(const ValueKey('dock_primary_edit_caption')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.byKey(const ValueKey('caption_edit_next')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(
+      find.byKey(const ValueKey('caption_edit_text')),
+      'Today we are trying something completely new on the channel',
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await shot(tester, 'captions-edit');
+    await tester.tap(find.byKey(const ValueKey('caption_edit_done')));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    await tester.tap(find.byKey(const ValueKey('dock_primary_subtitles')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    await shot(tester, 'captions-style-panel');
+    for (final page in [2, 3, 4]) {
+      await tester.drag(find.byType(ListView).last, const Offset(0, -520));
+      await tester.pump(const Duration(milliseconds: 300));
+      await shot(tester, 'captions-style-panel-$page');
     }
     expect(tester.takeException(), isNull);
   });

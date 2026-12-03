@@ -110,6 +110,32 @@ class SubtitleStylePanel extends ConsumerWidget {
     ),
   };
 
+  static const _textSwatches = [
+    Colors.white,
+    Color(0xFFFFE14D),
+    Color(0xFF7CFF6B),
+    Color(0xFF4DE3FF),
+    Color(0xFFFF6BCB),
+    Color(0xFFFF7A45),
+    Color(0xFF111111),
+  ];
+
+  static const _backgroundSwatches = [
+    Colors.black,
+    Colors.white,
+    Color(0xFFFFE14D),
+    Color(0xFFFF7A45),
+    Color(0xFF2F6BFF),
+    Color(0xFF8E44FF),
+  ];
+
+  static bool _matchesLook(SubtitleStyleModel a, SubtitleStyleModel b) =>
+      a.fontFamily == b.fontFamily &&
+      a.textColor.toARGB32() == b.textColor.toARGB32() &&
+      a.backgroundType == b.backgroundType &&
+      a.isBold == b.isBold &&
+      a.isItalic == b.isItalic;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final subtitleState = ref.watch(subtitleProvider);
@@ -128,89 +154,74 @@ class SubtitleStylePanel extends ConsumerWidget {
       padding: const EdgeInsets.all(16),
       children: [
         // Section: Animation Presets
-        _sectionHeader('Animation Presets'),
+        _sectionHeader('Animation'),
         const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            // None option
-            GestureDetector(
-              onTap: () {
-                _updateStyle(ref, style.copyWith(clearAnimationPreset: true));
-              },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 150),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: style.animationPreset == null
-                      ? kAccent.withValues(alpha: 0.15)
-                      : kSurfaceElevated,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: style.animationPreset == null ? kAccent : kBorder,
-                    width: style.animationPreset == null ? 1.5 : 1,
-                  ),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.text_fields_rounded,
-                      color: style.animationPreset == null
-                          ? kAccent
-                          : kTextSecondary,
-                      size: 24,
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Static',
-                      style: TextStyle(
-                        color: style.animationPreset == null
-                            ? kAccent
-                            : kTextPrimary,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
+        LayoutBuilder(
+          builder: (context, constraints) {
+            // Even columns: two on phones, more on wide sheets.
+            const gap = 8.0;
+            final columns = (constraints.maxWidth / 150).floor().clamp(2, 5);
+            final width =
+                (constraints.maxWidth - gap * (columns - 1)) / columns;
+            return Wrap(
+              spacing: gap,
+              runSpacing: gap,
+              children: [
+                for (final preset in <SubtitleAnimationPreset?>[
+                  null,
+                  ...SubtitleAnimationPreset.values,
+                ])
+                  SizedBox(
+                    width: width,
+                    child: AnimationPresetCard(
+                      key: ValueKey(
+                        'caption_animation_${preset?.name ?? 'static'}',
+                      ),
+                      preset: preset,
+                      isSelected: style.animationPreset == preset,
+                      onTap: () => _updateStyle(
+                        ref,
+                        preset == null
+                            ? style.copyWith(clearAnimationPreset: true)
+                            : style.copyWith(animationPreset: preset),
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'No animation',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: kTextSecondary, fontSize: 9),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            ...SubtitleAnimationPreset.values.map((preset) {
-              return AnimationPresetCard(
-                preset: preset,
-                isSelected: style.animationPreset == preset,
-                onTap: () {
-                  _updateStyle(ref, style.copyWith(animationPreset: preset));
-                },
-              );
-            }),
-          ],
+                  ),
+              ],
+            );
+          },
         ),
         const SizedBox(height: 20),
         const Divider(color: kBorder),
         const SizedBox(height: 12),
 
         // Section: Style Presets
-        _sectionHeader('Style Presets'),
+        _sectionHeader('Looks'),
         const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: _presets.entries.map((preset) {
-            return _PresetChip(
-              name: preset.key,
-              style: preset.value,
-              onTap: () => _updateStyle(ref, preset.value),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            const gap = 8.0;
+            final columns = (constraints.maxWidth / 150).floor().clamp(2, 5);
+            final width =
+                (constraints.maxWidth - gap * (columns - 1)) / columns;
+            return Wrap(
+              spacing: gap,
+              runSpacing: gap,
+              children: [
+                for (final preset in _presets.entries)
+                  SizedBox(
+                    width: width,
+                    child: _PresetChip(
+                      key: ValueKey('caption_look_${preset.key}'),
+                      name: preset.key,
+                      style: preset.value,
+                      isSelected: _matchesLook(style, preset.value),
+                      onTap: () => _updateStyle(ref, preset.value),
+                    ),
+                  ),
+              ],
             );
-          }).toList(),
+          },
         ),
         const SizedBox(height: 20),
         const Divider(color: kBorder),
@@ -289,7 +300,7 @@ class SubtitleStylePanel extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 12),
-        _sectionHeader('Max Width'),
+        _sectionHeader('Max width'),
         Row(
           children: [
             SizedBox(
@@ -327,8 +338,8 @@ class SubtitleStylePanel extends ConsumerWidget {
           children: [
             Expanded(
               child: Text(
-                'Drag subtitle in preview to reposition/resize',
-                style: TextStyle(color: kTextSecondary, fontSize: 11),
+                'Drag the caption in the preview to move or resize it.',
+                style: TextStyle(color: kTextSecondary, fontSize: 12.5),
               ),
             ),
             TextButton(
@@ -350,11 +361,15 @@ class SubtitleStylePanel extends ConsumerWidget {
         const SizedBox(height: 12),
 
         // Text Color
-        _sectionHeader('Text Color'),
+        _sectionHeader('Text colour'),
         const SizedBox(height: 8),
-        GestureDetector(
-          onTap: () => _showColorPicker(context, ref, style.textColor, true),
-          child: _colorPreview(style.textColor),
+        _ColorSwatches(
+          keyPrefix: 'caption_text_color',
+          selected: style.textColor,
+          colors: _textSwatches,
+          onPick: (color) =>
+              _updateStyle(ref, style.copyWith(textColor: color)),
+          onCustom: () => _showColorPicker(context, ref, style.textColor, true),
         ),
         const SizedBox(height: 16),
 
@@ -364,12 +379,16 @@ class SubtitleStylePanel extends ConsumerWidget {
         _backgroundSelector(ref, style),
         if (style.backgroundType != SubtitleBackground.none) ...[
           const SizedBox(height: 12),
-          _sectionHeader('Background Color'),
+          _sectionHeader('Background colour'),
           const SizedBox(height: 8),
-          GestureDetector(
-            onTap: () =>
+          _ColorSwatches(
+            keyPrefix: 'caption_background_color',
+            selected: style.backgroundColor,
+            colors: _backgroundSwatches,
+            onPick: (color) =>
+                _updateStyle(ref, style.copyWith(backgroundColor: color)),
+            onCustom: () =>
                 _showColorPicker(context, ref, style.backgroundColor, false),
-            child: _colorPreview(style.backgroundColor),
           ),
           const SizedBox(height: 12),
           _sectionHeader('Opacity'),
@@ -394,7 +413,7 @@ class SubtitleStylePanel extends ConsumerWidget {
         const SizedBox(height: 8),
         _positionSelector(ref, style),
         const SizedBox(height: 10),
-        _sectionHeader('Vertical Nudge'),
+        _sectionHeader('Vertical nudge'),
         Row(
           children: [
             SizedBox(
@@ -436,7 +455,7 @@ class SubtitleStylePanel extends ConsumerWidget {
         const SizedBox(height: 16),
 
         // Text Style toggles
-        _sectionHeader('Text Style'),
+        _sectionHeader('Text style'),
         const SizedBox(height: 8),
         Row(
           children: [
@@ -513,17 +532,6 @@ class SubtitleStylePanel extends ConsumerWidget {
         fontSize: 11,
         fontWeight: FontWeight.w600,
         letterSpacing: 0.5,
-      ),
-    );
-  }
-
-  Widget _colorPreview(Color color) {
-    return Container(
-      height: 36,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kBorder),
       ),
     );
   }
@@ -627,7 +635,7 @@ class SubtitleStylePanel extends ConsumerWidget {
             borderRadius: BorderRadius.circular(16),
           ),
           title: Text(
-            isTextColor ? 'Text Color' : 'Background Color',
+            isTextColor ? 'Text colour' : 'Background colour',
             style: TextStyle(color: kTextPrimary),
           ),
           content: SingleChildScrollView(
@@ -680,39 +688,200 @@ class SubtitleStylePanel extends ConsumerWidget {
   }
 }
 
+/// A look, drawn the way it renders over video.
 class _PresetChip extends StatelessWidget {
   final String name;
   final SubtitleStyleModel style;
+  final bool isSelected;
   final VoidCallback onTap;
 
   const _PresetChip({
+    super.key,
     required this.name,
     required this.style,
+    required this.isSelected,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: kSurfaceElevated,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: kBorder),
-        ),
-        child: Text(
-          name,
-          style: TextStyle(
-            fontFamily: CaptionFontService.resolveFamily(style.fontFamily),
-            color: style.textColor,
-            fontSize: 12,
-            fontWeight: style.isBold ? FontWeight.bold : FontWeight.normal,
-            fontStyle: style.isItalic ? FontStyle.italic : FontStyle.normal,
+    final background = switch (style.backgroundType) {
+      SubtitleBackground.semiTransparentBox || SubtitleBackground.fullBar =>
+        style.backgroundColor.withValues(alpha: style.backgroundOpacity),
+      _ => null,
+    };
+    final text = Text(
+      name,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      textAlign: TextAlign.center,
+      style: TextStyle(
+        fontFamily: CaptionFontService.resolveFamily(style.fontFamily),
+        color: style.textColor,
+        fontSize: 13,
+        fontWeight: style.isBold ? FontWeight.w800 : FontWeight.w500,
+        fontStyle: style.isItalic ? FontStyle.italic : FontStyle.normal,
+        shadows: style.backgroundType == SubtitleBackground.outlineShadow
+            ? const [
+                Shadow(blurRadius: 3, color: Colors.black),
+                Shadow(offset: Offset(1, 1), color: Colors.black),
+              ]
+            : null,
+      ),
+    );
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: '$name look',
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          height: 58,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            // A muted "frame" so light and dark looks both read.
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF39414C), Color(0xFF1C2027)],
+            ),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: isSelected ? kAccent : kBorder,
+              width: isSelected ? 1.5 : 1,
+            ),
           ),
+          alignment: Alignment.center,
+          child: style.backgroundType == SubtitleBackground.fullBar
+              ? Container(
+                  width: double.infinity,
+                  color: background,
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: text,
+                )
+              : Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 8),
+                  padding: background == null
+                      ? EdgeInsets.zero
+                      : const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: background == null
+                      ? null
+                      : BoxDecoration(
+                          color: background,
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                  child: text,
+                ),
         ),
       ),
+    );
+  }
+}
+
+/// Common colours one tap away, plus a full picker.
+class _ColorSwatches extends StatelessWidget {
+  const _ColorSwatches({
+    required this.keyPrefix,
+    required this.selected,
+    required this.colors,
+    required this.onPick,
+    required this.onCustom,
+  });
+
+  final String keyPrefix;
+  final Color selected;
+  final List<Color> colors;
+  final ValueChanged<Color> onPick;
+  final VoidCallback onCustom;
+
+  @override
+  Widget build(BuildContext context) {
+    final isCustom = !colors.any(
+      (color) => color.toARGB32() == selected.toARGB32(),
+    );
+    Widget swatch({
+      required Key key,
+      required String label,
+      required bool active,
+      required VoidCallback onTap,
+      required Widget child,
+    }) {
+      return Tooltip(
+        message: label,
+        child: Semantics(
+          button: true,
+          selected: active,
+          label: label,
+          child: InkResponse(
+            key: key,
+            onTap: onTap,
+            radius: 24,
+            child: Container(
+              width: 38,
+              height: 38,
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: active ? kAccent : Colors.transparent,
+                  width: 2,
+                ),
+              ),
+              child: child,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final color in colors)
+          swatch(
+            key: ValueKey('${keyPrefix}_${color.toARGB32().toRadixString(16)}'),
+            label: '#${color.toARGB32().toRadixString(16).substring(2)}',
+            active: color.toARGB32() == selected.toARGB32(),
+            onTap: () => onPick(color),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: color,
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white24),
+              ),
+            ),
+          ),
+        swatch(
+          key: ValueKey('${keyPrefix}_custom'),
+          label: 'Custom colour',
+          active: isCustom,
+          onTap: onCustom,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: isCustom ? selected : null,
+              gradient: isCustom
+                  ? null
+                  : const SweepGradient(
+                      colors: [
+                        Color(0xFFFF4D4D),
+                        Color(0xFFFFE14D),
+                        Color(0xFF4DFF88),
+                        Color(0xFF4DB8FF),
+                        Color(0xFFB84DFF),
+                        Color(0xFFFF4D4D),
+                      ],
+                    ),
+              border: Border.all(color: Colors.white24),
+            ),
+            child: isCustom
+                ? null
+                : const Icon(Icons.add_rounded, size: 16, color: Colors.white),
+          ),
+        ),
+      ],
     );
   }
 }

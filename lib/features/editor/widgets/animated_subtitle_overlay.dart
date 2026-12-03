@@ -490,7 +490,8 @@ class _PreviewAnimationWord {
 
 /// Selectable preset card for the style panel.
 class AnimationPresetCard extends StatelessWidget {
-  final SubtitleAnimationPreset preset;
+  /// The animation shown; null is the "Static" (no animation) card.
+  final SubtitleAnimationPreset? preset;
   final bool isSelected;
   final VoidCallback onTap;
 
@@ -536,45 +537,66 @@ class AnimationPresetCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? kAccent.withValues(alpha: 0.15)
-              : kSurfaceElevated,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isSelected ? kAccent : kBorder,
-            width: isSelected ? 1.5 : 1,
+    final label = preset == null ? 'Static' : _labels[preset] ?? '';
+    final description = preset == null
+        ? 'No animation'
+        : _descriptions[preset] ?? '';
+    final icon = preset == null
+        ? Icons.text_fields_rounded
+        : _icons[preset] ?? Icons.animation_rounded;
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: '$label animation',
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          constraints: const BoxConstraints(minHeight: 96),
+          padding: const EdgeInsets.fromLTRB(10, 12, 10, 10),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? kAccent.withValues(alpha: 0.15)
+                : kSurfaceElevated,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: isSelected ? kAccent : kBorder,
+              width: isSelected ? 1.5 : 1,
+            ),
           ),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              _icons[preset] ?? Icons.animation_rounded,
-              color: isSelected ? kAccent : kTextSecondary,
-              size: 24,
-            ),
-            const SizedBox(height: 6),
-            Text(
-              _labels[preset] ?? '',
-              style: TextStyle(
-                color: isSelected ? kAccent : kTextPrimary,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                color: isSelected ? kAccent : kTextSecondary,
+                size: 22,
               ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              _descriptions[preset] ?? '',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: kTextSecondary, fontSize: 9),
-            ),
-          ],
+              const SizedBox(height: 6),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: isSelected ? kAccent : kTextPrimary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                description,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: kTextSecondary,
+                  fontSize: 11.5,
+                  height: 1.3,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

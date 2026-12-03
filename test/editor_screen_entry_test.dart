@@ -100,7 +100,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(container.read(editorProvider).selectedClipId, 'existing-cue');
       expect(container.read(subtitleProvider).entries, hasLength(1));
-      expect(find.text('Subtitle style'), findsOneWidget);
+      expect(find.text('Caption style'), findsOneWidget);
       expect(find.text('Source captions'), findsWidgets);
       expect(find.text('Choose caption source'), findsNothing);
       expect(tester.takeException(), isNull);
@@ -478,8 +478,11 @@ void main() {
         ),
       ),
     );
-    await tester.enterText(find.byType(TextFormField), 'After edit');
-    await tester.tap(find.text('Save subtitle'));
+    await tester.enterText(
+      find.byKey(const ValueKey('caption_edit_text')),
+      'After edit',
+    );
+    await tester.tap(find.byKey(const ValueKey('caption_edit_done')));
     await tester.pumpAndSettle();
 
     expect(container.read(subtitleProvider).entries.single.text, 'After edit');

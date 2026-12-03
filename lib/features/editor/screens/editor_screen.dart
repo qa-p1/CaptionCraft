@@ -11394,8 +11394,22 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       ];
     }
     if (clip.type == TimelineTrackType.subtitle) {
+      final entry = clip.toSubtitleEntry();
       return [
-        captions,
+        // Fixing a word is the most common caption edit, so it leads.
+        _ActionSpec(
+          key: const ValueKey('dock_primary_edit_caption'),
+          group: 'Captions',
+          label: 'Edit text',
+          tooltip: 'Fix the words of this caption',
+          icon: Icons.edit_note_rounded,
+          onTap: entry == null ? null : () => _openSubtitleTextEditor(entry),
+        ),
+        captions.copyWith(
+          label: 'Style',
+          tooltip: 'Font, colour and animation for this caption track',
+          icon: Icons.palette_outlined,
+        ),
         pick(clipActions, 'Split', 'split'),
         _category('Arrange', Icons.layers_outlined),
         pick(clipActions, 'Delete', 'delete'),
@@ -14710,7 +14724,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       backgroundColor: Colors.transparent,
       enableDrag: false,
       builder: (sheetContext) => ResizableEditorSheet(
-        title: 'Subtitle style',
+        title: 'Caption style',
         subtitle: entryIds?.isNotEmpty == true ? track!.name : 'All captions',
         icon: Icons.palette_outlined,
         initialHeightFactor: 0.64,

@@ -515,7 +515,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                 const SizedBox(height: 4),
                 const Center(
                   child: Text(
-                    'Your media always stays on your device. An account only\nbacks up projects and keys.',
+                    'Your media always stays on your device. An account only backs up projects and keys.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: kTextSecondary,
