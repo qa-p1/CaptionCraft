@@ -39,6 +39,8 @@
 	<true/>
 	<key>GIDClientID</key>
 	<string>241322582096-gj0gd8aha12bcrpf7ltvk7e2dv21cvat.apps.googleusercontent.com</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>CaptionCraft uses the microphone only while you record a voiceover.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>CaptionCraft needs access to save your exported video.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

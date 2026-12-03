@@ -83,6 +83,7 @@
     # Streaming ZIP extraction for optional, user-downloaded asset packs
     archive: ^4.0.9
     serious_python: 0.9.5
+    record: ^6.2.1
 
   dev_dependencies:
     flutter_test:

@@ -71,6 +71,7 @@ import '../widgets/text_clip_editor_sheet.dart';
 import '../widgets/video_preview_panel.dart';
 import '../widgets/resizable_editor_sheet.dart';
 import '../widgets/sfx_library_sheet.dart';
+import '../widgets/voiceover_sheet.dart';
 import '../widgets/keyframe_graph_editor.dart';
 import '../widgets/advanced_color_controls.dart';
 import '../widgets/video_scopes_panel.dart';
@@ -1132,7 +1133,7 @@ enum _OverlayAddOption { photos, videos, elements }
 
 enum _TextAddOption { addText, subtitles }
 
-enum _AudioAddOption { localTrack, sfx, music }
+enum _AudioAddOption { voiceover, music, sfx, localTrack }
 
 enum _LastVisualAction { cancel, replace }
 
@@ -8565,32 +8566,40 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     final option = await showFixedEditorSheet<_AudioAddOption>(
       context: context,
       title: 'Add audio',
-      subtitle: 'Add a local sound or open an editor library',
+      subtitle: 'Narrate, score or add sound from this device',
       icon: Icons.graphic_eq_rounded,
-      heightFactor: 0.48,
-      builder: (sheetContext) => Column(
-        children: [
-          _buildAddOptionTile(
-            icon: Icons.audio_file_outlined,
-            title: 'Select a local track',
-            subtitle: 'Import audio stored on this device',
-            onTap: () =>
-                Navigator.pop(sheetContext, _AudioAddOption.localTrack),
-          ),
-          _buildAddOptionTile(
-            icon: Icons.graphic_eq_rounded,
-            title: 'SFX',
-            subtitle: 'Openverse and optional local sound effects',
-            onTap: () => Navigator.pop(sheetContext, _AudioAddOption.sfx),
-          ),
-          _buildAddOptionTile(
-            icon: Icons.library_music_outlined,
-            title: 'Music',
-            subtitle: 'CaptionCraft music library',
-            badge: 'Soon',
-            onTap: () => Navigator.pop(sheetContext, _AudioAddOption.music),
-          ),
-        ],
+      heightFactor: 0.58,
+      builder: (sheetContext) => SingleChildScrollView(
+        child: Column(
+          children: [
+            _buildAddOptionTile(
+              icon: Icons.mic_none_rounded,
+              title: 'Voiceover',
+              subtitle: 'Record narration from the playhead',
+              onTap: () =>
+                  Navigator.pop(sheetContext, _AudioAddOption.voiceover),
+            ),
+            _buildAddOptionTile(
+              icon: Icons.library_music_outlined,
+              title: 'Music',
+              subtitle: 'Search tracks cleared for reuse, credited for you',
+              onTap: () => Navigator.pop(sheetContext, _AudioAddOption.music),
+            ),
+            _buildAddOptionTile(
+              icon: Icons.graphic_eq_rounded,
+              title: 'Sound effects',
+              subtitle: 'Whooshes, hits, ambience and downloadable packs',
+              onTap: () => Navigator.pop(sheetContext, _AudioAddOption.sfx),
+            ),
+            _buildAddOptionTile(
+              icon: Icons.audio_file_outlined,
+              title: 'From this device',
+              subtitle: 'Import an audio file you already have',
+              onTap: () =>
+                  Navigator.pop(sheetContext, _AudioAddOption.localTrack),
+            ),
+          ],
+        ),
       ),
     );
     if (!mounted || option == null) return;
@@ -8598,18 +8607,93 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       ref.read(editorProvider.notifier).selectTrack(preferredTrack.id);
     }
     switch (option) {
-      case _AudioAddOption.localTrack:
-        await _pickAudioMedia(forceNewTrack: true);
-        break;
+      case _AudioAddOption.voiceover:
+        await _openVoiceoverSheet();
+      case _AudioAddOption.music:
+        await _openSfxLibrarySheet(category: OpenverseAudioCategory.music);
       case _AudioAddOption.sfx:
         await _openSfxLibrarySheet();
-        break;
-      case _AudioAddOption.music:
-        await _openLibraryPlaceholderSheet(
-          title: 'Music',
-          icon: Icons.library_music_outlined,
+      case _AudioAddOption.localTrack:
+        await _pickAudioMedia(forceNewTrack: true);
+    }
+  }
+
+  Future<void> _openVoiceoverSheet() async {
+    final playback = ref.read(playbackProvider.notifier);
+    playback.requestTransport(PlaybackTransportCommand.pause);
+    final start = ref.read(playbackProvider).position;
+    String clock(Duration value) =>
+        '${value.inMinutes.toString().padLeft(2, '0')}:'
+        '${(value.inSeconds % 60).toString().padLeft(2, '0')}';
+    final take = await showModalBottomSheet<VoiceoverTake>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.3),
+      enableDrag: false,
+      isDismissible: false,
+      builder: (_) => VoiceoverSheet(
+        startLabel: clock(start),
+        onRecordingStarted: (playVideo) {
+          if (playVideo) {
+            playback.requestTransport(PlaybackTransportCommand.playForward);
+          }
+        },
+        onRecordingStopped: () =>
+            playback.requestTransport(PlaybackTransportCommand.pause),
+      ),
+    );
+    if (!mounted || take == null) return;
+    try {
+      final filePath = await MediaImportService.persistFile(take.filePath);
+      Map<String, dynamic> info = const {};
+      try {
+        info = await FFmpegService.getMediaInfo(filePath);
+      } catch (_) {
+        // The recorder's own clock is an accurate fallback for duration.
+      }
+      final probed = Duration(milliseconds: (info['durationMs'] as int?) ?? 0);
+      final duration = probed > Duration.zero ? probed : take.duration;
+      if (!mounted) return;
+      final count = ref
+          .read(editorProvider)
+          .timeline
+          .tracks
+          .expand((track) => track.clips)
+          .where((clip) => clip.label.startsWith('Voiceover'))
+          .length;
+      final inserted = _insertClipIntoTimeline(
+        section: TimelineTrackSection.audio,
+        assetType: EditorAssetType.audio,
+        clipType: TimelineTrackType.audio,
+        label: 'Voiceover ${count + 1}',
+        sourcePath: filePath,
+        sourceDuration: duration,
+        forceNewTrack: true,
+        requestedStart: start,
+        metadata: {
+          ..._editorMediaMetadata(info),
+          'durationMs': duration.inMilliseconds,
+          'hasAudio': true,
+          'origin': 'voiceover',
+        },
+      );
+      if (!mounted) return;
+      if (inserted) {
+        SnackBarHelper.showSuccess(
+          context,
+          'Voiceover added at ${clock(start)}',
         );
-        break;
+      } else {
+        SnackBarHelper.showError(
+          context,
+          'Could not place the voiceover at the playhead.',
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        SnackBarHelper.showError(context, 'Could not add voiceover: $error');
+      }
     }
   }
 
@@ -8692,28 +8776,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                 const Icon(Icons.chevron_right_rounded, color: kTextSecondary),
               ],
             ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _openLibraryPlaceholderSheet({
-    required String title,
-    required IconData icon,
-  }) {
-    return showResizableEditorSheet<void>(
-      context: context,
-      title: title,
-      subtitle: 'Library placeholder',
-      initialHeightFactor: 0.32,
-      builder: (_) => SizedBox(
-        height: 120,
-        child: Center(
-          child: Icon(
-            icon,
-            size: 38,
-            color: kTextSecondary.withValues(alpha: 0.38),
           ),
         ),
       ),
@@ -9488,7 +9550,9 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     }
   }
 
-  Future<void> _openSfxLibrarySheet() async {
+  Future<void> _openSfxLibrarySheet({
+    OpenverseAudioCategory category = OpenverseAudioCategory.soundEffect,
+  }) async {
     final downloadCancellation = CancelToken();
     try {
       await showModalBottomSheet<void>(
@@ -9498,8 +9562,10 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
         barrierColor: Colors.black.withValues(alpha: 0.4),
         enableDrag: false,
         builder: (sheetContext) => SfxLibrarySheet(
+          category: category,
           onOnlineAssetSelected: (result) => _insertOnlineSoundEffect(
             result,
+            category: category,
             cancelToken: downloadCancellation,
           ),
           onPackAssetSelected: _insertPackSoundEffect,
@@ -9515,6 +9581,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
 
   Future<void> _insertOnlineSoundEffect(
     SoundEffectLibraryAsset result, {
+    OpenverseAudioCategory category = OpenverseAudioCategory.soundEffect,
     CancelToken? cancelToken,
   }) async {
     Map<String, dynamic>? validatedMediaInfo;
@@ -9539,7 +9606,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     if (!mounted || cancelToken?.isCancelled == true) return;
     final mediaInfo = validatedMediaInfo;
     if (mediaInfo == null) {
-      throw Exception('Could not validate the selected sound effect.');
+      throw Exception('Could not validate the selected ${category.noun}.');
     }
     final probedDuration = Duration(
       milliseconds: (mediaInfo['durationMs'] as int?) ?? 0,
@@ -9550,7 +9617,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     if (sourceDuration == null ||
         sourceDuration <= Duration.zero ||
         mediaInfo['hasAudio'] != true) {
-      throw Exception('Could not read the selected sound-effect duration.');
+      throw Exception('Could not read the selected ${category.noun} duration.');
     }
     if (!mounted || cancelToken?.isCancelled == true) return;
 
@@ -9581,7 +9648,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     );
     if (!inserted) {
       throw Exception(
-        'Could not place this sound effect at the current playhead.',
+        'Could not place this ${category.noun} at the current playhead.',
       );
     }
   }

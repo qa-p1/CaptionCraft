@@ -229,6 +229,21 @@ void main() {
 
     await openSheet('dock_primary_media', 'editor-sheet-media');
     await openSheet('dock_primary_add_audio', 'editor-sheet-audio');
+    for (final entry in const {
+      'Music': 'editor-sheet-music',
+      'Voiceover': 'editor-sheet-voiceover',
+    }.entries) {
+      await tester.tap(find.byKey(const ValueKey('dock_primary_add_audio')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.tap(find.text(entry.key));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump(const Duration(milliseconds: 600));
+      await shot(tester, entry.value);
+      tester.state<NavigatorState>(find.byType(Navigator).last).pop();
+      await tester.pump(const Duration(milliseconds: 600));
+    }
     await openCategory('dock_primary_visual', 'editor-root-visual');
     await openCategory('dock_primary_timeline', 'editor-root-timeline');
 

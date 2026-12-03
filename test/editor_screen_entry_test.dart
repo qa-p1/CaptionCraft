@@ -402,15 +402,16 @@ void main() {
       find.byKey(const ValueKey('timeline_track_add_source-audio')),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Select a local track'), findsOneWidget);
-    expect(find.text('SFX'), findsOneWidget);
+    expect(find.text('Voiceover'), findsOneWidget);
     expect(find.text('Music'), findsOneWidget);
+    expect(find.text('Sound effects'), findsOneWidget);
+    expect(find.text('From this device'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('resizable_sheet_handle')),
       findsOneWidget,
     );
-    await tester.ensureVisible(find.text('SFX'));
-    await tester.tap(find.text('SFX'));
+    await tester.ensureVisible(find.text('Sound effects'));
+    await tester.tap(find.text('Sound effects'));
     await tester.pumpAndSettle();
     expect(find.text('Sound effects'), findsOneWidget);
     expect(
@@ -436,7 +437,15 @@ void main() {
     await tester.ensureVisible(find.text('Music'));
     await tester.tap(find.text('Music'));
     await tester.pumpAndSettle();
-    expect(find.text('Library placeholder'), findsOneWidget);
+    // Music is a real, searchable library with mood shortcuts, and has no
+    // local-pack tab.
+    expect(
+      find.byKey(const ValueKey('sfx-library-openverse-search')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('music-mood-Lofi')), findsOneWidget);
+    expect(find.byKey(const ValueKey('sfx-library-nav-local')), findsNothing);
+    expect(find.text('Library placeholder'), findsNothing);
     expect(tester.takeException(), isNull);
     await _disposeEditorAndDrain(tester);
   });
