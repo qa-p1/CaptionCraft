@@ -1402,7 +1402,7 @@ class _EffectBrowserState extends State<_EffectBrowser> {
                                       type.category,
                                       style: const TextStyle(
                                         color: kTextSecondary,
-                                        fontSize: 8,
+                                        fontSize: 9.5,
                                       ),
                                     ),
                                   ],
@@ -1683,7 +1683,7 @@ class _FreeformMaskEditor extends StatelessWidget {
                                     '${index + 1}',
                                     style: const TextStyle(
                                       color: Colors.black,
-                                      fontSize: 8,
+                                      fontSize: 9.5,
                                       fontWeight: FontWeight.w800,
                                     ),
                                   ),

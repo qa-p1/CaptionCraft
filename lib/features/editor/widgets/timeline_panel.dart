@@ -5206,7 +5206,7 @@ class _TimelineClipBlock extends StatelessWidget {
                                     style: const TextStyle(
                                       fontFamily: 'Space Mono',
                                       color: kTextSecondary,
-                                      fontSize: 8,
+                                      fontSize: 8.5,
                                       height: 1,
                                       shadows: [
                                         Shadow(
@@ -5648,7 +5648,7 @@ class _ClipEnvelopePainter extends CustomPainter {
         style: TextStyle(
           color: accentColor,
           fontFamily: 'Inter',
-          fontSize: 6.5,
+          fontSize: 7.5,
           fontWeight: FontWeight.w800,
           letterSpacing: 0.5,
         ),

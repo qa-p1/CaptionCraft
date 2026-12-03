@@ -114,7 +114,7 @@ class _DiscoverSheetState extends ConsumerState<DiscoverSheet> {
                             'MEDIA & DOWNLOADS',
                             style: TextStyle(
                               color: kTextSecondary,
-                              fontSize: 8,
+                              fontSize: 9.5,
                               fontWeight: FontWeight.w800,
                               letterSpacing: 1.05,
                             ),

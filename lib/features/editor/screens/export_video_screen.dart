@@ -517,7 +517,7 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
                                 'PERCENT',
                                 style: TextStyle(
                                   color: kTextSecondary,
-                                  fontSize: 8.5,
+                                  fontSize: 9.5,
                                   fontWeight: FontWeight.w800,
                                   letterSpacing: 1.2,
                                 ),
@@ -872,7 +872,7 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
               'FINAL MASTER',
               style: TextStyle(
                 color: Colors.white,
-                fontSize: 8.5,
+                fontSize: 9.5,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.8,
               ),
@@ -1248,7 +1248,7 @@ class _ExportStep extends StatelessWidget {
           label,
           style: TextStyle(
             color: color,
-            fontSize: 8.5,
+            fontSize: 9.5,
             fontWeight: FontWeight.w800,
             letterSpacing: 0.8,
           ),

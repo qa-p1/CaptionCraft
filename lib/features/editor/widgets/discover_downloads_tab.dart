@@ -367,7 +367,7 @@ class _DiscoverDownloadsTabState extends State<DiscoverDownloadsTab>
         label,
         style: TextStyle(
           color: color,
-          fontSize: 8,
+          fontSize: 9.5,
           fontWeight: FontWeight.w800,
         ),
       ),

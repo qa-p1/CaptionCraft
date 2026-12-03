@@ -603,7 +603,7 @@ class _AccountMetric extends StatelessWidget {
           label,
           style: const TextStyle(
             color: kTextSecondary,
-            fontSize: 8,
+            fontSize: 9.5,
             fontWeight: FontWeight.w900,
             letterSpacing: 1,
           ),

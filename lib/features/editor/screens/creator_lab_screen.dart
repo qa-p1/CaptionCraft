@@ -1757,7 +1757,7 @@ class _FeatureCard extends StatelessWidget {
                           enabled ? feature.effectLabel : 'Needs captions',
                           style: TextStyle(
                             color: enabled ? accent : kTextSecondary,
-                            fontSize: 8,
+                            fontSize: 9.5,
                             fontWeight: FontWeight.w900,
                             letterSpacing: 0.45,
                           ),
@@ -1822,7 +1822,7 @@ class _FeatureCard extends StatelessWidget {
                         enabled ? 'OPEN' : 'ADD CAPTIONS TO USE',
                         style: TextStyle(
                           color: enabled ? accent : kTextSecondary,
-                          fontSize: 8.5,
+                          fontSize: 9.5,
                           fontWeight: FontWeight.w900,
                           letterSpacing: 0.75,
                         ),
@@ -1964,7 +1964,7 @@ class _LabIntro extends StatelessWidget {
                   eyebrow,
                   style: TextStyle(
                     color: accent,
-                    fontSize: 8.5,
+                    fontSize: 9.5,
                     fontWeight: FontWeight.w900,
                     letterSpacing: 1.15,
                   ),
@@ -2210,7 +2210,7 @@ class _InsightCard extends StatelessWidget {
                                   tag,
                                   style: const TextStyle(
                                     color: kTextSecondary,
-                                    fontSize: 8.5,
+                                    fontSize: 9.5,
                                   ),
                                 ),
                               ),
@@ -2224,7 +2224,7 @@ class _InsightCard extends StatelessWidget {
                         footnote!,
                         style: const TextStyle(
                           color: kTextSecondary,
-                          fontSize: 8,
+                          fontSize: 9.5,
                           fontWeight: FontWeight.w700,
                           letterSpacing: 0.6,
                         ),

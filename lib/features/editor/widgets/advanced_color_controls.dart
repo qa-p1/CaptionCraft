@@ -1054,7 +1054,7 @@ class _ColorWheelControl extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             'R ${red.toStringAsFixed(2)}  G ${green.toStringAsFixed(2)}  B ${blue.toStringAsFixed(2)}',
-            style: const TextStyle(color: kTextSecondary, fontSize: 8),
+            style: const TextStyle(color: kTextSecondary, fontSize: 9.5),
           ),
         ],
       ),
