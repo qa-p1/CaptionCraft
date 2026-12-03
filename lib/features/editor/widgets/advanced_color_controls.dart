@@ -48,20 +48,25 @@ class AdvancedColorControls extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _sectionTitle('INPUT COLOR'),
+        _sectionTitle('Input color'),
         const SizedBox(height: 8),
         DropdownButtonFormField<EditorColorSpace>(
           key: ValueKey('input_color_${adjustments.inputColorSpace.name}'),
           initialValue: adjustments.inputColorSpace,
+          isExpanded: true,
           decoration: const InputDecoration(
-            labelText: 'Source color-space override',
+            labelText: 'Source color space',
             prefixIcon: Icon(Icons.camera_outlined),
           ),
           items: [
             for (final space in EditorColorSpace.values)
               DropdownMenuItem(
                 value: space,
-                child: Text(_colorSpaceLabel(space)),
+                child: Text(
+                  _colorSpaceLabel(space),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
           ],
           onChanged: (space) {
@@ -77,11 +82,15 @@ class AdvancedColorControls extends StatelessWidget {
             key: const ValueKey('white_balance_eyedropper'),
             onPressed: onPickNeutralReference,
             icon: const Icon(Icons.colorize_rounded, size: 18),
-            label: const Text('Pick neutral white-balance reference'),
+            label: const Text(
+              'Pick a white or grey spot',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
         ),
         const SizedBox(height: 18),
-        _sectionTitle('PROFESSIONAL CURVES'),
+        _sectionTitle('Curves'),
         const SizedBox(height: 6),
         _curveTile(
           label: 'RGB master',
@@ -128,7 +137,7 @@ class AdvancedColorControls extends StatelessWidget {
               _change(adjustments.copyWith(saturationVsSaturationCurve: curve)),
         ),
         const SizedBox(height: 18),
-        _sectionTitle('COLOR WHEELS'),
+        _sectionTitle('Color wheels'),
         const SizedBox(height: 8),
         Wrap(
           spacing: 10,
@@ -205,7 +214,7 @@ class AdvancedColorControls extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 18),
-        _sectionTitle('SELECTIVE HSL QUALIFIER'),
+        _sectionTitle('Selective color (HSL)'),
         SwitchListTile.adaptive(
           key: const ValueKey('color_qualifier_enabled'),
           contentPadding: EdgeInsets.zero,
@@ -257,7 +266,11 @@ class AdvancedColorControls extends StatelessWidget {
                       key: const ValueKey('qualifier_eyedropper'),
                       onPressed: onPickQualifierReference,
                       icon: const Icon(Icons.colorize_rounded, size: 18),
-                      label: const Text('Pick target from current frame'),
+                      label: const Text(
+                        'Pick color from frame',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
               ],
@@ -442,6 +455,7 @@ class AdvancedColorControls extends StatelessWidget {
             DropdownButtonFormField<EditorEffectMaskShape>(
               key: ValueKey('qualifier_mask_${mask.shape.name}'),
               initialValue: mask.shape,
+              isExpanded: true,
               decoration: const InputDecoration(labelText: 'Mask shape'),
               items: const [
                 DropdownMenuItem(
@@ -1387,13 +1401,15 @@ class _FrameReferenceDialogState extends State<_FrameReferenceDialog> {
 }
 
 Widget _sectionTitle(String label) {
-  return Text(
-    label,
-    style: const TextStyle(
-      color: kTextSecondary,
-      fontSize: 10,
-      fontWeight: FontWeight.w800,
-      letterSpacing: 1.1,
+  return Padding(
+    padding: const EdgeInsets.only(top: 4),
+    child: Text(
+      label,
+      style: const TextStyle(
+        color: kTextPrimary,
+        fontSize: 13.5,
+        fontWeight: FontWeight.w700,
+      ),
     ),
   );
 }

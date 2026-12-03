@@ -42,6 +42,9 @@ import 'package:flutter/services.dart';
 import 'package:caption_craft/features/editor/models/discover_models.dart';
 import 'package:caption_craft/features/editor/providers/discover_provider.dart';
 import 'package:caption_craft/features/editor/widgets/discover_sheet.dart';
+import 'package:caption_craft/features/editor/widgets/source_media_dialog.dart';
+import 'package:caption_craft/features/editor/screens/teleprompter_screen.dart';
+import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -809,6 +812,172 @@ void main() {
     await tester.pumpAndSettle();
     await shot(tester, 'discover-downloads');
   });
+
+  testWidgets('visual and color', (tester) async {
+    // The colour sheet asks for a cache folder for its proxy renders.
+    final support = Directory.systemTemp.createTempSync('ui_review_support');
+    addTearDown(() => support.deleteSync(recursive: true));
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'),
+      (_) async => support.path,
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('plugins.flutter.io/path_provider'),
+        null,
+      ),
+    );
+    final project = sampleProjects()[2];
+    final container = ProviderContainer(
+      overrides: [currentUserProvider.overrideWithValue(null)],
+    );
+    addTearDown(container.dispose);
+    useViewSize(tester, _phone);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: RepaintBoundary(
+          key: _rootKey,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.darkTheme,
+            home: EditorScreen(project: project),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 650));
+    Future<void> settle() async {
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 150));
+      }
+    }
+
+    Future<void> tapKey(String key) async {
+      final target = find.byKey(ValueKey(key));
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await settle();
+    }
+
+    final navigator = tester.state<NavigatorState>(
+      find.byType(Navigator).first,
+    );
+    final video = container
+        .read(editorProvider)
+        .timeline
+        .tracks
+        .expand((track) => track.clips)
+        .firstWhere((clip) => clip.type == TimelineTrackType.video);
+    container.read(editorProvider.notifier)
+      ..selectTrack(video.trackId)
+      ..selectClip(video.id);
+    await settle();
+    await tapKey('dock_primary_visual');
+    await shot(tester, 'visual-tools');
+    await tapKey('dock_tool_effect_stack');
+    await shot(tester, 'effect-stack');
+    navigator.popUntil((route) => route.isFirst);
+    await settle();
+    await tapKey('dock_primary_color');
+    await shot(tester, 'color-tools');
+    await tapKey('dock_tool_adjust');
+    await tester.drag(find.byType(Slider).at(1), const Offset(70, 0));
+    await settle();
+    await shot(tester, 'color-adjust');
+    double exposure() => container
+        .read(editorProvider)
+        .timeline
+        .tracks
+        .expand((track) => track.clips)
+        .firstWhere((clip) => clip.id == video.id)
+        .colorAdjustments
+        .exposure;
+    expect(exposure(), isNot(0));
+    await tester.tap(find.byTooltip('Reset Exposure'));
+    await settle();
+    expect(exposure(), 0);
+    expect(find.byTooltip('Reset Exposure'), findsNothing);
+    await tester.drag(find.byType(Slider).at(1), const Offset(70, 0));
+    await settle();
+    await tester.drag(find.byType(Scrollable).last, const Offset(0, -500));
+    await settle();
+    await shot(tester, 'color-adjust-2');
+    for (final page in [3, 4, 5]) {
+      await tester.drag(find.byType(Scrollable).last, const Offset(0, -520));
+      await settle();
+      await shot(tester, 'color-adjust-$page');
+    }
+  });
+
+  testWidgets('source media and teleprompter', (tester) async {
+    final directory = Directory.systemTemp.createTempSync('ui_review_source');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final still = File('${directory.path}/still.png')
+      ..writeAsBytesSync(
+        base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+        ),
+      );
+    await pumpScreen(
+      tester,
+      Scaffold(
+        body: SourceMediaDialog(
+          asset: EditorAssetReference(
+            type: EditorAssetType.video,
+            label: 'Interview A-cam',
+            sourcePath: '${directory.path}/missing.mp4',
+            metadata: const {'durationMs': 94000},
+          ),
+        ),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 30)),
+    );
+    await tester.pump();
+    await shot(tester, 'source-offline');
+    await pumpScreen(
+      tester,
+      Scaffold(
+        body: SourceMediaDialog(
+          asset: EditorAssetReference(
+            type: EditorAssetType.image,
+            label: 'Product still',
+            sourcePath: still.path,
+          ),
+        ),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 30)),
+    );
+    await tester.pump();
+    await shot(tester, 'source-still');
+
+    await pumpScreen(
+      tester,
+      TeleprompterScreen(
+        projectName: 'Product reel',
+        entries: [
+          for (final (i, text) in const [
+            'Welcome back to the channel.',
+            'Today we are trying the new camera rig on a real shoot.',
+            'Let me show you the three settings that matter most.',
+            'First, lock your exposure before you hit record.',
+          ].indexed)
+            SubtitleEntry(
+              id: 't$i',
+              text: text,
+              startTime: Duration(seconds: i * 4),
+              endTime: Duration(seconds: i * 4 + 3),
+            ),
+        ],
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await shot(tester, 'teleprompter');
+  });
 }
 
 final _rootKey = GlobalKey();
@@ -826,6 +995,15 @@ const _rootKey2 = GlobalObjectKey('root2');
 
 Future<void> shot(WidgetTester tester, String name, {GlobalKey? key}) async {
   final error = tester.takeException();
+  if (error is FlutterError && const bool.fromEnvironment('DEBUG_OVERFLOW')) {
+    for (final object in tester.allRenderObjects) {
+      if (object is RenderFlex &&
+          object.toStringShort().contains('OVERFLOWING')) {
+        final creator = object.debugCreator;
+        debugPrint('OVERFLOW: ${object.toStringShort()} <- $creator');
+      }
+    }
+  }
   if (error != null) {
     fail(
       'layout error in $name: '

@@ -47,6 +47,7 @@ import '../models/keyframe_curve_presets.dart';
 import '../models/clip_motion_presets.dart';
 import '../widgets/clip_animation_controls.dart';
 import '../widgets/motion_preset_gallery.dart';
+import '../widgets/neutral_origin_slider.dart';
 import '../models/timeline_models.dart';
 import '../models/export_settings.dart';
 import '../models/asset_pack_models.dart';
@@ -2231,7 +2232,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                   ),
                 ),
                 const SizedBox(height: 12),
-                _sheetSectionTitle('KEY COLOUR'),
+                _sheetSectionTitle('Key colour'),
                 const SizedBox(height: 10),
                 Wrap(
                   spacing: 12,
@@ -4901,7 +4902,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _sheetSectionTitle('MODE'),
+                _sheetSectionTitle('Mode'),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
@@ -4945,7 +4946,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                 ),
                 if (blur.mode == ClipBlurMode.region) ...[
                   const SizedBox(height: 14),
-                  _sheetSectionTitle('REGION'),
+                  _sheetSectionTitle('Region'),
                   const SizedBox(height: 6),
                   regionSlider(
                     label: 'Left',
@@ -5585,7 +5586,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _sheetSectionTitle('LAYOUT'),
+                _sheetSectionTitle('Layout'),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
@@ -5687,7 +5688,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                 if (clip.type == TimelineTrackType.video ||
                     clip.type == TimelineTrackType.audio) ...[
                   const SizedBox(height: 10),
-                  _sheetSectionTitle('SPEED'),
+                  _sheetSectionTitle('Speed'),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
@@ -5707,7 +5708,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                   ),
                 ],
                 const SizedBox(height: 18),
-                _sheetSectionTitle('LAYER'),
+                _sheetSectionTitle('Layer'),
                 const SizedBox(height: 8),
                 Row(
                   children: [
@@ -5836,7 +5837,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _sheetSectionTitle('SOURCE TRIM'),
+                _sheetSectionTitle('Source trim'),
                 const SizedBox(height: 5),
                 Text(
                   '${_formatEditorDuration(Duration(milliseconds: trimRange.start.round()))}'
@@ -5942,7 +5943,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                   ),
                 ],
                 const SizedBox(height: 14),
-                _sheetSectionTitle('SPEED'),
+                _sheetSectionTitle('Speed'),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
@@ -6138,7 +6139,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _sheetSectionTitle('ASPECT PRESETS'),
+                _sheetSectionTitle('Aspect presets'),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
@@ -6163,7 +6164,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                   ],
                 ),
                 const SizedBox(height: 18),
-                _sheetSectionTitle('FREE CROP'),
+                _sheetSectionTitle('Free crop'),
                 cropSlider(
                   label: 'Left',
                   value: crop.safeLeft,
@@ -6271,6 +6272,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       return;
     }
     var clip = _clipById(initialClip.id, initialState) ?? initialClip;
+    var showScopes = false;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -6322,26 +6324,43 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
             required double maximum,
             required ClipColorAdjustments Function(double value) mapper,
             String Function(double value)? formatter,
+            double neutral = 0,
           }) {
             final format =
                 formatter ?? (candidate) => '${(candidate * 100).round()}%';
+            final changed = (value - neutral).abs() > 0.0005;
             return Column(
               children: [
-                _sheetSliderHeader(label, format(value)),
-                Slider(
-                  value: value.clamp(minimum, maximum).toDouble(),
-                  min: minimum,
-                  max: maximum,
-                  divisions: 100,
-                  label: format(value),
-                  onChangeStart: (_) => ref
-                      .read(editorProvider.notifier)
-                      .beginTimelineGestureEdit(),
-                  onChanged: (next) =>
-                      update((_) => mapper(next), recordHistory: false),
-                  onChangeEnd: (_) => ref
-                      .read(editorProvider.notifier)
-                      .endTimelineGestureEdit(),
+                _sheetSliderHeader(
+                  label,
+                  format(value),
+                  onReset: changed
+                      ? () => update((_) => mapper(neutral))
+                      : null,
+                ),
+                SliderTheme(
+                  data: neutralOriginSliderTheme(
+                    context,
+                    neutral: neutral,
+                    minimum: minimum,
+                    maximum: maximum,
+                  ),
+                  child: Slider(
+                    value: value.clamp(minimum, maximum).toDouble(),
+                    min: minimum,
+                    max: maximum,
+                    divisions: 100,
+                    label: format(value),
+                    semanticFormatterCallback: format,
+                    onChangeStart: (_) => ref
+                        .read(editorProvider.notifier)
+                        .beginTimelineGestureEdit(),
+                    onChanged: (next) =>
+                        update((_) => mapper(next), recordHistory: false),
+                    onChangeEnd: (_) => ref
+                        .read(editorProvider.notifier)
+                        .endTimelineGestureEdit(),
+                  ),
                 ),
               ],
             );
@@ -6349,21 +6368,57 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
 
           return _buildEditorSheet(
             title: 'Color correction',
-            subtitle:
-                'Basic controls preview live; advanced corrections render an accurate cached proxy',
+            subtitle: 'Light and color for this clip',
             resizable: true,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // Scopes analyse frames continuously, so they stay closed
+                // until asked for and the sliders come first.
                 if (sourcePath?.trim().isNotEmpty == true) ...[
-                  _sheetSectionTitle('LIVE VIDEO SCOPES'),
-                  const SizedBox(height: 8),
-                  VideoScopesPanel(
-                    key: ValueKey('scopes_${clip.id}'),
-                    clip: clip,
-                    sourcePath: sourcePath!.trim(),
+                  InkWell(
+                    key: const ValueKey('color_scopes_toggle'),
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () => setSheetState(() => showScopes = !showScopes),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.ssid_chart_rounded,
+                            size: 18,
+                            color: kTextSecondary,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(child: _sheetSectionTitle('Video scopes')),
+                          Text(
+                            showScopes ? 'Hide' : 'Show',
+                            style: const TextStyle(
+                              color: kAccent,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Icon(
+                            showScopes
+                                ? Icons.expand_less_rounded
+                                : Icons.expand_more_rounded,
+                            color: kAccent,
+                            size: 20,
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  const SizedBox(height: 14),
+                  if (showScopes) ...[
+                    const SizedBox(height: 6),
+                    VideoScopesPanel(
+                      key: ValueKey('scopes_${clip.id}'),
+                      clip: clip,
+                      sourcePath: sourcePath!.trim(),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
                 ],
                 SizedBox(
                   width: double.infinity,
@@ -6371,11 +6426,15 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                     key: const ValueKey('project_color_management'),
                     onPressed: _openColorManagementSheet,
                     icon: const Icon(Icons.hdr_on_rounded),
-                    label: const Text('Project color management & HDR output'),
+                    label: const Text(
+                      'Project color & HDR settings',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 14),
-                _sheetSectionTitle('LIGHT'),
+                _sheetSectionTitle('Light'),
                 adjustmentSlider(
                   label: 'Exposure',
                   value: adjustments.exposure,
@@ -6397,10 +6456,11 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                   minimum: 0.1,
                   maximum: 3,
                   formatter: (value) => '${value.toStringAsFixed(2)}×',
+                  neutral: 1,
                   mapper: (value) => adjustments.copyWith(contrast: value),
                 ),
                 const SizedBox(height: 8),
-                _sheetSectionTitle('TONE'),
+                _sheetSectionTitle('Tone'),
                 adjustmentSlider(
                   label: 'Highlights',
                   value: adjustments.highlights,
@@ -6430,13 +6490,14 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                   mapper: (value) => adjustments.copyWith(blacks: value),
                 ),
                 const SizedBox(height: 8),
-                _sheetSectionTitle('COLOR'),
+                _sheetSectionTitle('Color'),
                 adjustmentSlider(
                   label: 'Saturation',
                   value: adjustments.saturation,
                   minimum: 0,
                   maximum: 3,
                   formatter: (value) => '${value.toStringAsFixed(2)}×',
+                  neutral: 1,
                   mapper: (value) => adjustments.copyWith(saturation: value),
                 ),
                 adjustmentSlider(
@@ -6474,16 +6535,18 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                   minimum: 0.1,
                   maximum: 4,
                   formatter: (value) => value.toStringAsFixed(2),
+                  neutral: 1,
                   mapper: (value) => adjustments.copyWith(gamma: value),
                 ),
                 const SizedBox(height: 8),
-                _sheetSectionTitle('RGB CHANNELS'),
+                _sheetSectionTitle('RGB channels'),
                 adjustmentSlider(
                   label: 'Red gain',
                   value: adjustments.redGain,
                   minimum: 0,
                   maximum: 3,
                   formatter: (value) => '${value.toStringAsFixed(2)}×',
+                  neutral: 1,
                   mapper: (value) => adjustments.copyWith(redGain: value),
                 ),
                 adjustmentSlider(
@@ -6492,6 +6555,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                   minimum: 0,
                   maximum: 3,
                   formatter: (value) => '${value.toStringAsFixed(2)}×',
+                  neutral: 1,
                   mapper: (value) => adjustments.copyWith(greenGain: value),
                 ),
                 adjustmentSlider(
@@ -6500,6 +6564,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                   minimum: 0,
                   maximum: 3,
                   formatter: (value) => '${value.toStringAsFixed(2)}×',
+                  neutral: 1,
                   mapper: (value) => adjustments.copyWith(blueGain: value),
                 ),
                 const SizedBox(height: 12),
@@ -6766,7 +6831,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                         adjustments.copyWith(lutIntensity: value),
                   ),
                 const SizedBox(height: 8),
-                _sheetSectionTitle('FINISH'),
+                _sheetSectionTitle('Finish'),
                 adjustmentSlider(
                   label: 'Fade',
                   value: adjustments.fade,
@@ -6954,7 +7019,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _sheetSectionTitle('PROJECT PIPELINE'),
+                _sheetSectionTitle('Project pipeline'),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<EditorColorSpace>(
                   key: ValueKey('working_${settings.workingSpace.name}'),
@@ -6988,7 +7053,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                       update(settings.copyWith(automaticLogTransform: value)),
                 ),
                 const SizedBox(height: 12),
-                _sheetSectionTitle('DELIVERY'),
+                _sheetSectionTitle('Delivery'),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<EditorColorSpace>(
                   key: ValueKey('output_${settings.outputSpace.name}'),
@@ -7145,7 +7210,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _sheetSectionTitle('FORMAT'),
+                _sheetSectionTitle('Format'),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
@@ -7173,7 +7238,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                   }).toList(),
                 ),
                 const SizedBox(height: 20),
-                _sheetSectionTitle('BACKGROUND'),
+                _sheetSectionTitle('Background'),
                 const SizedBox(height: 10),
                 Wrap(
                   spacing: 12,
@@ -7492,7 +7557,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                   ),
                 ],
                 const SizedBox(height: 14),
-                _sheetSectionTitle('EDIT'),
+                _sheetSectionTitle('Edit'),
                 const SizedBox(height: 8),
                 _sheetListAction(
                   icon: Icons.search_rounded,
@@ -7542,7 +7607,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                   },
                 ),
                 const SizedBox(height: 14),
-                _sheetSectionTitle('CASE'),
+                _sheetSectionTitle('Case'),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
@@ -8111,28 +8176,43 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
   }
 
   Widget _sheetSectionTitle(String label) {
-    return Text(
-      label,
-      style: TextStyle(
-        color: kTextSecondary,
-        fontSize: 10,
-        fontWeight: FontWeight.w800,
-        letterSpacing: 1.1,
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Text(
+        label,
+        style: const TextStyle(
+          color: kTextPrimary,
+          fontSize: 13.5,
+          fontWeight: FontWeight.w700,
+        ),
       ),
     );
   }
 
-  Widget _sheetSliderHeader(String label, String value) {
+  Widget _sheetSliderHeader(
+    String label,
+    String value, {
+    VoidCallback? onReset,
+  }) {
     return Row(
       children: [
         Text(label, style: TextStyle(color: kTextPrimary, fontSize: 13)),
         const Spacer(),
+        if (onReset != null)
+          IconButton(
+            tooltip: 'Reset $label',
+            visualDensity: VisualDensity.compact,
+            iconSize: 16,
+            color: kTextSecondary,
+            onPressed: onReset,
+            icon: const Icon(Icons.restart_alt_rounded),
+          ),
         Text(
           value,
-          style: TextStyle(
-            fontFamily: 'Space Mono',
+          style: const TextStyle(
             color: kTextSecondary,
-            fontSize: 11,
+            fontSize: 12.5,
+            fontFeatures: [FontFeature.tabularFigures()],
           ),
         ),
       ],
