@@ -73,6 +73,8 @@ import '../widgets/resizable_editor_sheet.dart';
 import '../widgets/sfx_library_sheet.dart';
 import '../widgets/voiceover_sheet.dart';
 import '../widgets/remove_pauses_sheet.dart';
+import '../widgets/translate_captions_sheet.dart';
+import '../../../core/utils/caption_translation_service.dart';
 import '../services/timeline_range_removal.dart';
 import '../../../core/utils/silence_detection_service.dart';
 import '../widgets/keyframe_graph_editor.dart';
@@ -7178,6 +7180,95 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     );
   }
 
+  Future<void> _openTranslateCaptionsSheet() async {
+    final entries = ref.read(subtitleProvider).entries;
+    if (entries.isEmpty) {
+      SnackBarHelper.showInfo(context, 'Add or generate captions first.');
+      return;
+    }
+    final hasLockedSubtitleLane = ref
+        .read(editorProvider)
+        .timeline
+        .tracks
+        .any(
+          (track) => track.type == TimelineTrackType.subtitle && track.isLocked,
+        );
+    if (hasLockedSubtitleLane) {
+      SnackBarHelper.showInfo(
+        context,
+        'Unlock the subtitle track before translating captions.',
+      );
+      return;
+    }
+    if (!CaptionTranslationService.isConfigured) {
+      final vault = ApiKeys.active;
+      if (vault != null) {
+        await Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => ApiSettingsScreen(vault: vault),
+          ),
+        );
+      }
+      if (!mounted) return;
+      if (!CaptionTranslationService.isConfigured) {
+        SnackBarHelper.showInfo(
+          context,
+          'Connect Groq in Connected services to translate captions.',
+        );
+        return;
+      }
+    }
+    final service = CaptionTranslationService();
+    final translated = await showModalBottomSheet<List<SubtitleEntry>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.3),
+      builder: (_) => TranslateCaptionsSheet(
+        cueCount: entries.length,
+        translate: (language, onProgress) => service.translate(
+          entries,
+          language: language,
+          onProgress: onProgress,
+        ),
+      ),
+    );
+    if (translated == null || !mounted) return;
+    // Captions edited while the request ran win: translating stale text
+    // over them would silently discard the user's changes.
+    final current = ref.read(subtitleProvider).entries;
+    final unchanged =
+        current.length == entries.length &&
+        [
+          for (var i = 0; i < current.length; i++)
+            current[i].id == entries[i].id &&
+                current[i].text == entries[i].text,
+        ].every((same) => same);
+    if (!unchanged) {
+      SnackBarHelper.showWarning(
+        context,
+        'Captions changed while translating. Run Translate again.',
+      );
+      return;
+    }
+    final applied = ref
+        .read(editorProvider.notifier)
+        .replaceSubtitleEntries(translated);
+    if (!applied) {
+      SnackBarHelper.showInfo(
+        context,
+        'Unlock the subtitle track before translating captions.',
+      );
+      return;
+    }
+    _scheduleProjectSave(immediate: true, changeType: 'subtitles_translated');
+    SnackBarHelper.showSuccess(
+      context,
+      'Translated ${translated.length} captions. Undo restores the original.',
+    );
+  }
+
   Future<void> _openSubtitleToolsSheet() async {
     final hasLockedSubtitleLane = ref
         .read(editorProvider)
@@ -7291,6 +7382,15 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                   subtitle: 'Change repeated words across every cue',
                   onTap: () async {
                     await _showSubtitleFindReplaceDialog();
+                    refreshReport();
+                  },
+                ),
+                _sheetListAction(
+                  icon: Icons.translate_rounded,
+                  title: 'Translate',
+                  subtitle: 'Into another language, keeping every timing',
+                  onTap: () async {
+                    await _openTranslateCaptionsSheet();
                     refreshReport();
                   },
                 ),
@@ -12137,6 +12237,14 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
         tooltip: 'Find, retime, clean and quality-check captions',
         icon: Icons.fact_check_outlined,
         onTap: _openSubtitleToolsSheet,
+      ),
+      _ActionSpec(
+        key: const ValueKey('dock_tool_translate_captions'),
+        group: 'Captions',
+        label: 'Translate',
+        tooltip: 'Translate every caption, keeping its timing',
+        icon: Icons.translate_rounded,
+        onTap: _openTranslateCaptionsSheet,
       ),
       _ActionSpec(
         group: 'Caption Files',
