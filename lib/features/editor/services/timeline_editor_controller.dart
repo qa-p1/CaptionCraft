@@ -10,6 +10,7 @@ import '../models/word_timing.dart';
 import '../providers/editor_provider.dart';
 import '../providers/subtitle_provider.dart';
 import 'timeline_keyframe_editing.dart';
+import 'timeline_range_removal.dart';
 
 /// Commands that can be issued by the timeline, keyboard router, menus, and
 /// clip context menus.  Keeping the identifiers here gives every entry point
@@ -294,6 +295,29 @@ class TimelineEditorController extends ChangeNotifier {
     }
     if (!canExecute(TimelineEditorCommand.delete)) return false;
     return _delete();
+  }
+
+  /// Cuts [spans] out of the whole timeline and closes the gaps, as one undo
+  /// step that keeps captions in sync. Used by Remove pauses.
+  TimelineRangeRemovalResult removeTimeRanges(Iterable<TimelineSpan> spans) {
+    final result = TimelineRangeRemoval.remove(
+      timeline: _editorState.timeline,
+      entries: _subtitleState.entries,
+      spans: spans,
+    );
+    if (!result.succeeded) {
+      _feedback(result.error!);
+      return result;
+    }
+    if (!_commit(result.timeline!, entries: result.entries)) {
+      return const TimelineRangeRemovalResult.failure(
+        'That edit would overlap another clip in the same track.',
+      );
+    }
+    editor.clearClipSelection();
+    subtitles.selectEntry(null);
+    notifyListeners();
+    return result;
   }
 
   bool selectAll() {

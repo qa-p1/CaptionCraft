@@ -72,6 +72,9 @@ import '../widgets/video_preview_panel.dart';
 import '../widgets/resizable_editor_sheet.dart';
 import '../widgets/sfx_library_sheet.dart';
 import '../widgets/voiceover_sheet.dart';
+import '../widgets/remove_pauses_sheet.dart';
+import '../services/timeline_range_removal.dart';
+import '../../../core/utils/silence_detection_service.dart';
 import '../widgets/keyframe_graph_editor.dart';
 import '../widgets/advanced_color_controls.dart';
 import '../widgets/video_scopes_panel.dart';
@@ -10334,28 +10337,82 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     }
   }
 
-  Future<void> _analyzeAudioClip(TimelineClip clip) async {
-    final editorState = ref.read(editorProvider);
+  Future<void> _openRemovePausesSheet(TimelineClip clip) async {
+    ref
+        .read(playbackProvider.notifier)
+        .requestTransport(PlaybackTransportCommand.pause);
+    final sourcePath = await _existingAudioSourcePath(
+      clip,
+      ref.read(editorProvider),
+    );
+    if (!mounted) return;
+    if (sourcePath == null) {
+      SnackBarHelper.showError(context, 'The audio source is unavailable.');
+      return;
+    }
+    final spans = await showModalBottomSheet<List<TimelineSpan>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.3),
+      builder: (_) => RemovePausesSheet(
+        clipLabel: clip.label,
+        detect: (settings) => SilenceDetectionService.detect(
+          clip: clip,
+          sourcePath: sourcePath,
+          settings: settings,
+        ),
+      ),
+    );
+    if (!mounted || spans == null || spans.isEmpty) return;
+    final result = _timelineCommandController.removeTimeRanges(spans);
+    if (!mounted) return;
+    if (result.succeeded) {
+      final seconds = (result.removed.inMilliseconds / 1000).toStringAsFixed(1);
+      SnackBarHelper.showSuccess(
+        context,
+        'Removed ${spans.length} '
+        '${spans.length == 1 ? 'pause' : 'pauses'} · ${seconds}s shorter',
+      );
+    } else {
+      SnackBarHelper.showError(context, result.error ?? 'Nothing was cut.');
+    }
+  }
+
+  /// The on-disk media whose audio [clip] plays, following separated audio
+  /// back to its video and legacy single-video projects to their source.
+  Future<String?> _existingAudioSourcePath(
+    TimelineClip clip,
+    EditorState editorState,
+  ) async {
     final timeline = editorState.timeline;
-    final owner = _audioOwnerForClip(timeline, clip);
-    if (owner == null || owner.track.isLocked) return;
-    final asset = timeline.assetForClip(owner.clip);
-    var sourcePath = asset?.sourcePath?.trim() ?? '';
-    final linkedVideoId = owner.clip.linkedClipId;
+    var sourcePath = timeline.assetForClip(clip)?.sourcePath?.trim() ?? '';
+    final linkedVideoId = clip.linkedClipId;
     if (sourcePath.isEmpty && linkedVideoId != null) {
       final sourceVideo = _clipById(linkedVideoId, editorState);
       sourcePath = sourceVideo == null
           ? ''
           : timeline.assetForClip(sourceVideo)?.sourcePath?.trim() ?? '';
     }
-    if (sourcePath.isEmpty && owner.clip.type == TimelineTrackType.video) {
+    if (sourcePath.isEmpty && clip.type == TimelineTrackType.video) {
       sourcePath = resolveCaptionMediaPath(
         timeline: timeline,
-        sourceClip: owner.clip,
+        sourceClip: clip,
         legacyBaseVideoPath: widget.project.videoPath,
       );
     }
-    if (sourcePath.isEmpty || !await File(sourcePath).exists()) {
+    if (sourcePath.isEmpty || !await File(sourcePath).exists()) return null;
+    return sourcePath;
+  }
+
+  Future<void> _analyzeAudioClip(TimelineClip clip) async {
+    final editorState = ref.read(editorProvider);
+    final timeline = editorState.timeline;
+    final owner = _audioOwnerForClip(timeline, clip);
+    if (owner == null || owner.track.isLocked) return;
+    final asset = timeline.assetForClip(owner.clip);
+    final sourcePath = await _existingAudioSourcePath(owner.clip, editorState);
+    if (sourcePath == null) {
       if (mounted) {
         SnackBarHelper.showError(context, 'The audio source is unavailable.');
       }
@@ -11855,6 +11912,16 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
         timeline.clipHasAudio(audioClip) &&
         (audioClip.id != clip?.id || capabilities.canAdjustAudio);
     return [
+      _ActionSpec(
+        key: const ValueKey('dock_tool_remove_pauses'),
+        group: 'Edit',
+        label: 'Remove pauses',
+        tooltip: 'Find silent stretches and cut them across every track',
+        icon: Icons.content_cut_rounded,
+        onTap: audio && !audioClip.isReversed && !audioClip.freezeFrame
+            ? () => _openRemovePausesSheet(audioClip)
+            : null,
+      ),
       _ActionSpec(
         group: 'Mix',
         label: 'Mixer',

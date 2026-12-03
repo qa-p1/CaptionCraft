@@ -302,6 +302,30 @@ class AppTheme {
           ),
         ),
       ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          backgroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected)
+                ? kAccent.withValues(alpha: 0.16)
+                : Colors.transparent,
+          ),
+          foregroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.disabled)
+                ? kTextSecondary.withValues(alpha: 0.5)
+                : states.contains(WidgetState.selected)
+                ? kAccent
+                : kTextPrimary,
+          ),
+          side: const WidgetStatePropertyAll(BorderSide(color: kBorder)),
+          textStyle: const WidgetStatePropertyAll(
+            TextStyle(
+              fontFamily: kFontFamily,
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ),
       chipTheme: ChipThemeData(
         backgroundColor: kSurfaceElevated,
         selectedColor: kAccent.withValues(alpha: 0.15),
