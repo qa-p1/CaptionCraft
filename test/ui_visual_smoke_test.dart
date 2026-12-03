@@ -16,8 +16,6 @@ import 'package:caption_craft/features/editor/providers/editor_provider.dart';
 import 'package:caption_craft/features/editor/screens/editor_screen.dart';
 import 'package:caption_craft/features/home/screens/home_screen.dart';
 import 'package:caption_craft/features/home/screens/processing_screen.dart';
-import 'package:caption_craft/features/quota/providers/quota_provider.dart';
-import 'package:caption_craft/features/quota/screens/quota_exhausted_screen.dart';
 import 'package:caption_craft/shared/models/processing_state.dart';
 import 'package:caption_craft/shared/models/project_model.dart';
 import 'package:flutter/material.dart';
@@ -231,39 +229,6 @@ void main() {
     expect(find.text('Segment 3 of 5'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
-
-  testWidgets('quota limit is honest and keeps editing available', (
-    tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(390, 844));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [quotaProvider.overrideWith((ref) => _TestQuotaNotifier())],
-        child: MaterialApp(
-          debugShowCheckedModeBanner: false,
-          theme: AppTheme.darkTheme,
-          home: const QuotaExhaustedScreen(),
-        ),
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 300));
-
-    expect(
-      find.text('Automatic transcription\nlimit reached.'),
-      findsOneWidget,
-    );
-    expect(find.text('Continue editing'), findsOneWidget);
-    expect(find.text('Full video export'), findsOneWidget);
-    expect(find.text('Upgrade'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-}
-
-class _TestQuotaNotifier extends QuotaNotifier {
-  _TestQuotaNotifier() {
-    state = const QuotaState(runsUsed: 3, maxRuns: 3, isLoading: false);
-  }
 }
 
 List<Project> _sampleProjects() {

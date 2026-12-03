@@ -3,6 +3,8 @@ name: Validate CaptionCraft
 on:
   push:
     branches:
+      - master
+      - "claude/**"
       - editor-heavy-project-foundation
       - "release-readiness-*"
   pull_request:
