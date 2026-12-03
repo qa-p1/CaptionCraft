@@ -25,6 +25,8 @@ import 'package:caption_craft/features/editor/models/timeline_models.dart';
 import 'package:caption_craft/features/editor/providers/editor_provider.dart';
 import 'package:caption_craft/features/editor/screens/editor_screen.dart';
 import 'package:caption_craft/features/editor/services/timeline_range_removal.dart';
+import 'package:caption_craft/features/editor/services/auto_reframe_planner.dart';
+import 'package:caption_craft/features/editor/widgets/auto_reframe_sheet.dart';
 import 'package:caption_craft/features/editor/widgets/speed_ramp_sheet.dart';
 import 'package:caption_craft/features/editor/widgets/text_to_speech_sheet.dart';
 import 'package:caption_craft/features/editor/widgets/translate_captions_sheet.dart';
@@ -1032,6 +1034,140 @@ void main() {
       );
       await shot(tester, 'asset-pack-${entry.key}');
     }
+  });
+
+  testWidgets('auto reframe', (tester) async {
+    final project = sampleProjects()[2];
+    final container = ProviderContainer(
+      overrides: [currentUserProvider.overrideWithValue(null)],
+    );
+    addTearDown(container.dispose);
+    useViewSize(tester, _phone);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: RepaintBoundary(
+          key: _rootKey,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.darkTheme,
+            home: EditorScreen(project: project),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 650));
+    Future<void> settle() async {
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 150));
+      }
+    }
+
+    final video = container
+        .read(editorProvider)
+        .timeline
+        .tracks
+        .expand((track) => track.clips)
+        .firstWhere((clip) => clip.type == TimelineTrackType.video);
+    container.read(editorProvider.notifier)
+      ..selectTrack(video.trackId)
+      ..selectClip(video.id);
+    await settle();
+    final transform = find.byKey(const ValueKey('dock_primary_transform'));
+    await tester.ensureVisible(transform);
+    await tester.tap(transform);
+    await settle();
+    expect(find.byKey(const ValueKey('dock_tool_reframe')), findsOneWidget);
+    await shot(tester, 'transform-tools');
+
+    // A drawn stand-in for a video frame: a person right of centre.
+    final frameBytes = await tester.runAsync(() async {
+      const size = Size(640, 360);
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      canvas.drawRect(
+        Offset.zero & size,
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFF3B5B7A), Color(0xFFB98E6B)],
+          ).createShader(Offset.zero & size),
+      );
+      canvas.drawRect(
+        const Rect.fromLTWH(0, 250, 640, 110),
+        Paint()..color = const Color(0xFF3E4A3A),
+      );
+      final person = Paint()..color = const Color(0xFF1C1F24);
+      canvas.drawCircle(const Offset(400, 120), 30, person);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(362, 155, 76, 150),
+          const Radius.circular(28),
+        ),
+        person,
+      );
+      final image = await recorder.endRecording().toImage(640, 360);
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      return data!.buffer.asUint8List();
+    });
+    final frame = MemoryImage(frameBytes!);
+    final pending = Completer<List<AutoReframeSample>>();
+    Future<void> showSheet({AutoReframeTracker? track}) async {
+      await pumpScreen(
+        tester,
+        Scaffold(
+          backgroundColor: Colors.black,
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: AutoReframeSheet(
+              clip: video,
+              sourceAspect: 16 / 9,
+              currentCanvas: CanvasAspectRatioPreset.original,
+              frame: Future.value(frame),
+              track: track,
+              frameTimeLabel: 'Frame at 00:02.400 into the clip',
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(
+        () =>
+            precacheImage(frame, tester.element(find.byType(AutoReframeSheet))),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    await showSheet(
+      track: (_, onProgress) {
+        onProgress(0.42);
+        return pending.future;
+      },
+    );
+    final box = find.byKey(const ValueKey('auto_reframe_box'));
+    final gesture = await tester.startGesture(tester.getCenter(box));
+    for (var i = 0; i < 10; i++) {
+      await gesture.moveBy(const Offset(9, -1));
+      await tester.pump();
+    }
+    await gesture.up();
+    await tester.pump();
+    await shot(tester, 'auto-reframe');
+
+    final apply = find.byKey(const ValueKey('auto_reframe_apply'));
+    await tester.ensureVisible(apply);
+    await tester.tap(apply);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byKey(const ValueKey('auto_reframe_progress')), findsOneWidget);
+    await shot(tester, 'auto-reframe-tracking');
+    // Left pending: completing it would pop the scene's only route.
+
+    await showSheet();
+    await tester.tap(
+      find.byKey(const ValueKey('auto_reframe_target_ratio1x1')),
+    );
+    await tester.pump();
+    await shot(tester, 'auto-reframe-square');
   });
 }
 

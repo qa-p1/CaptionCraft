@@ -54,6 +54,7 @@ import '../models/asset_pack_models.dart';
 import '../models/element_library_asset.dart';
 import '../models/discover_models.dart';
 import '../models/editor_effect_models.dart';
+import '../services/auto_reframe_planner.dart';
 import '../models/sound_effect_library_asset.dart';
 import '../providers/editor_provider.dart';
 import '../providers/playback_provider.dart';
@@ -78,6 +79,7 @@ import '../widgets/voiceover_sheet.dart';
 import '../widgets/remove_pauses_sheet.dart';
 import '../widgets/translate_captions_sheet.dart';
 import '../widgets/speed_ramp_sheet.dart';
+import '../widgets/auto_reframe_sheet.dart';
 import '../../../core/utils/linux_file_dialogs.dart';
 import '../widgets/text_to_speech_sheet.dart';
 import '../../../core/utils/text_to_speech_service.dart';
@@ -4410,6 +4412,17 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
         .setTimeline(editorState.timeline.copyWith(tracks: tracks));
   }
 
+  /// Reframing fills the canvas with a main-track video or photo.
+  bool _canAutoReframe(TimelineClip? clip) {
+    if (clip == null) return false;
+    if (clip.type != TimelineTrackType.video &&
+        clip.type != TimelineTrackType.image) {
+      return false;
+    }
+    final track = _trackForClip(clip, ref.read(editorProvider));
+    return track?.section == TimelineTrackSection.baseVideo;
+  }
+
   void _setClipFit(TimelineClip clip, ClipFitMode fitMode) {
     if (!clip.supportsVisualEffects) return;
     _updateTimelineClip(clip, (current) => current.copyWith(fitMode: fitMode));
@@ -6867,6 +6880,225 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     );
   }
 
+  /// Tracks [initialMask] from [relativeUs] into [clip] to its end, mapping
+  /// the timeline span onto the source with the clip's speed and direction.
+  Future<MaskTrackingResult> _trackClipForward(
+    TimelineClip clip, {
+    required String sourcePath,
+    required int relativeUs,
+    required EditorEffectMask initialMask,
+    void Function(double progress)? onProgress,
+  }) {
+    final remainingUs = clip.duration.inMicroseconds - relativeUs;
+    final rate = clip.playbackRate.clamp(0.25, 4).toDouble();
+    final declaredSpanUs = clip.sourceDuration.inMicroseconds > 0
+        ? clip.sourceDuration.inMicroseconds
+        : (clip.duration.inMicroseconds * rate).round();
+    final remainingSourceUs = math.min(
+      (remainingUs * rate).round(),
+      declaredSpanUs,
+    );
+    final sourceStartOffsetUs = clip.isReversed
+        ? math.max(
+            0,
+            declaredSpanUs - (relativeUs * rate).round() - remainingSourceUs,
+          )
+        : math.min(declaredSpanUs, (relativeUs * rate).round());
+    return MaskTrackingService.trackForward(
+      sourcePath: sourcePath,
+      sourceStartTime:
+          clip.sourceStartTime + Duration(microseconds: sourceStartOffsetUs),
+      sourceDuration: Duration(microseconds: remainingSourceUs),
+      timelineOffset: Duration(microseconds: relativeUs),
+      timelineDuration: Duration(microseconds: remainingUs),
+      playbackRate: rate,
+      reversed: clip.isReversed,
+      initialMask: initialMask,
+      onProgress: onProgress,
+    );
+  }
+
+  Future<void> _openAutoReframeSheet(TimelineClip clip) async {
+    final editorState = ref.read(editorProvider);
+    final liveClip = _clipById(clip.id, editorState) ?? clip;
+    final track = _trackForClip(liveClip, editorState);
+    if (track == null || track.isLocked) {
+      SnackBarHelper.showInfo(
+        context,
+        'Unlock the track to reframe this clip.',
+      );
+      return;
+    }
+    final quarterTurns = liveClip.transform.rotation / (math.pi / 2);
+    if ((quarterTurns - quarterTurns.round()).abs() > 0.001 ||
+        quarterTurns.round().isOdd) {
+      SnackBarHelper.showInfo(
+        context,
+        'Reset the clip\'s rotation before reframing it.',
+      );
+      return;
+    }
+    final timeline = editorState.timeline;
+    final sourcePath = timeline.assetForClip(liveClip)?.sourcePath?.trim();
+    if (sourcePath == null ||
+        sourcePath.isEmpty ||
+        !await File(sourcePath).exists()) {
+      if (mounted) {
+        SnackBarHelper.showWarning(
+          context,
+          'This clip\'s media is offline. Relink it to reframe.',
+        );
+      }
+      return;
+    }
+    final asset = timeline.assetForClip(liveClip);
+    var width = (asset?.metadata['width'] as num?)?.toDouble() ?? 0;
+    var height = (asset?.metadata['height'] as num?)?.toDouble() ?? 0;
+    if (width <= 0 || height <= 0) {
+      try {
+        final info = await FFmpegService.getMediaInfo(sourcePath);
+        width = (info['width'] as num?)?.toDouble() ?? 0;
+        height = (info['height'] as num?)?.toDouble() ?? 0;
+      } catch (_) {
+        // Reported below.
+      }
+    }
+    if (!mounted) return;
+    if (width <= 0 || height <= 0) {
+      SnackBarHelper.showError(
+        context,
+        'The size of this clip\'s media could not be read.',
+      );
+      return;
+    }
+    final isVideo = liveClip.type == TimelineTrackType.video;
+    final playhead = ref.read(playbackProvider).position;
+    final relativeUs =
+        playhead >= liveClip.startTime && playhead < liveClip.endTime
+        ? (playhead - liveClip.startTime).inMicroseconds
+        : 0;
+    final framePosition =
+        liveClip.startTime + Duration(microseconds: relativeUs);
+    String? framePath;
+    Future<ImageProvider?> loadFrame() async {
+      if (!isVideo) return FileImage(File(sourcePath));
+      try {
+        framePath = await FFmpegService.extractVideoFrame(
+          sourcePath,
+          position: _sourcePositionForTimelineClip(liveClip, framePosition),
+        );
+        return FileImage(File(framePath!));
+      } catch (_) {
+        return null;
+      }
+    }
+
+    Future<List<AutoReframeSample>> trackSubject(
+      Rect box,
+      ValueChanged<double> onProgress,
+    ) async {
+      if (liveClip.duration.inMicroseconds - relativeUs <
+          const Duration(milliseconds: 200).inMicroseconds) {
+        throw StateError(
+          'Move the playhead earlier in the clip to follow the subject.',
+        );
+      }
+      final result = await _trackClipForward(
+        liveClip,
+        sourcePath: sourcePath,
+        relativeUs: relativeUs,
+        initialMask: EditorEffectMask(
+          x: box.left,
+          y: box.top,
+          width: box.width,
+          height: box.height,
+        ),
+        onProgress: onProgress,
+      );
+      return [
+        for (final frame in result.keyframes)
+          AutoReframeSample(
+            time: frame.time,
+            centerX: frame.x + frame.width / 2,
+            centerY: frame.y + frame.height / 2,
+            confidence: frame.confidence,
+          ),
+      ];
+    }
+
+    final AutoReframeResult? result;
+    try {
+      result = await showModalBottomSheet<AutoReframeResult>(
+        context: context,
+        isScrollControlled: true,
+        enableDrag: false,
+        backgroundColor: Colors.transparent,
+        barrierColor: Colors.black.withValues(alpha: 0.3),
+        builder: (_) => AutoReframeSheet(
+          clip: liveClip,
+          sourceAspect: width / height,
+          currentCanvas: timeline.canvasSettings.aspectRatioPreset,
+          frame: loadFrame(),
+          track: isVideo ? trackSubject : null,
+          frameTimeLabel: isVideo
+              ? 'Frame at ${_formatEditorDuration(Duration(microseconds: relativeUs))} '
+                    'into the clip'
+              : null,
+        ),
+      );
+    } finally {
+      final path = framePath;
+      if (path != null) {
+        unawaited(File(path).delete().then((_) {}, onError: (Object _) {}));
+      }
+    }
+    if (result == null || !mounted) return;
+    _applyAutoReframe(liveClip.id, result);
+  }
+
+  void _applyAutoReframe(String clipId, AutoReframeResult result) {
+    final editorState = ref.read(editorProvider);
+    final timeline = editorState.timeline;
+    final tracks = [
+      for (final track in timeline.tracks)
+        track.copyWith(
+          clips: [
+            for (final clip in track.clips)
+              clip.id == clipId
+                  ? AutoReframePlanner.apply(clip, result.plan)
+                  : clip,
+          ],
+        ),
+    ];
+    final canvasChanged =
+        timeline.canvasSettings.aspectRatioPreset != result.target;
+    ref
+        .read(editorProvider.notifier)
+        .setTimeline(
+          timeline.copyWith(
+            tracks: tracks,
+            canvasSettings: canvasChanged
+                ? timeline.canvasSettings.copyWith(
+                    aspectRatioPreset: result.target,
+                  )
+                : null,
+          ),
+        );
+    if (canvasChanged) {
+      setState(() {
+        _canvasAspectRatio = _canvasAspectRatioFromPreset(result.target);
+      });
+    }
+    _scheduleProjectSave(immediate: true, changeType: 'auto_reframe');
+    final shape = autoReframeLabelOf(result.target);
+    SnackBarHelper.showSuccess(
+      context,
+      result.plan.moves
+          ? 'Reframed to $shape. The frame follows your subject.'
+          : 'Reframed to $shape.',
+    );
+  }
+
   Future<EditorEffectMask?> _trackColorQualifierMask(
     TimelineClip clip,
     EditorEffectMask mask,
@@ -6899,34 +7131,14 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       }
       return null;
     }
-    final rate = liveClip.playbackRate.clamp(0.25, 4).toDouble();
-    final declaredSpanUs = liveClip.sourceDuration.inMicroseconds > 0
-        ? liveClip.sourceDuration.inMicroseconds
-        : (liveClip.duration.inMicroseconds * rate).round();
-    final remainingSourceUs = math.min(
-      (remainingUs * rate).round(),
-      declaredSpanUs,
-    );
-    final sourceStartOffsetUs = liveClip.isReversed
-        ? math.max(
-            0,
-            declaredSpanUs - (relativeUs * rate).round() - remainingSourceUs,
-          )
-        : math.min(declaredSpanUs, (relativeUs * rate).round());
     if (mounted) {
       SnackBarHelper.showInfo(context, 'Tracking qualifier mask…');
     }
     try {
-      final result = await MaskTrackingService.trackForward(
+      final result = await _trackClipForward(
+        liveClip,
         sourcePath: sourcePath,
-        sourceStartTime:
-            liveClip.sourceStartTime +
-            Duration(microseconds: sourceStartOffsetUs),
-        sourceDuration: Duration(microseconds: remainingSourceUs),
-        timelineOffset: Duration(microseconds: relativeUs),
-        timelineDuration: Duration(microseconds: remainingUs),
-        playbackRate: rate,
-        reversed: liveClip.isReversed,
+        relativeUs: relativeUs,
         initialMask: mask,
       );
       if (mounted) {
@@ -11882,6 +12094,15 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
         tooltip: 'Crop with presets or free insets',
         icon: Icons.crop_rounded,
         onTap: visual ? () => _openCropSheet(clip) : null,
+      ),
+      _ActionSpec(
+        group: 'Transform',
+        label: 'Reframe',
+        tooltip: 'Fill a new shape and keep the subject in frame',
+        icon: Icons.center_focus_strong_rounded,
+        onTap: editable && _canAutoReframe(clip)
+            ? () => _openAutoReframeSheet(clip)
+            : null,
       ),
       _ActionSpec(
         group: 'Transform',
