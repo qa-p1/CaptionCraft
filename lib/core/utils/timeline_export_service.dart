@@ -230,7 +230,7 @@ class TimelineExportService {
         canvasSize: canvasSize,
         duration: timelineDuration,
         quality: settings.quality,
-        includeAudio: settings.includeAudio,
+        includeAudio: settings.includesAudio,
         networkAssetCount: networkAssetCount,
       );
       final outputDirectory = File(outputPath).parent;
@@ -495,6 +495,35 @@ class TimelineExportService {
       captionFontDirectory: captionFontDirectory,
       previewMode: previewMode,
     );
+    if (settings.isGif && !previewMode) {
+      // Single-pass palette: generate an optimal 256-colour palette from the
+      // rendered frames, then dither against it. Far cleaner than FFmpeg's
+      // default web-safe palette, especially on gradients and skin tones.
+      args
+        ..addAll([
+          '-filter_complex',
+          '$filterGraph;'
+              '[vout]split[gifa][gifb];'
+              '[gifa]palettegen=stats_mode=diff:reserve_transparent=0[gifp];'
+              '[gifb][gifp]paletteuse=dither=sierra2_4a:diff_mode=rectangle'
+              '[gifout]',
+        ])
+        ..addAll(['-map', '[gifout]', '-an']);
+      final range = settings.range == ExportRange.workArea
+          ? resolveExportRange(timeline, settings)
+          : null;
+      args.addAll([
+        if (range != null) ...['-ss', _seconds(range.start)],
+        '-t',
+        _seconds(range?.duration ?? timelineDuration),
+        '-loop',
+        '0',
+        '-f',
+        'gif',
+        outputPath,
+      ]);
+      return args;
+    }
     args
       ..addAll(['-filter_complex', filterGraph])
       ..addAll(['-map', '[vout]']);
@@ -521,15 +550,27 @@ class TimelineExportService {
         (timeline.colorManagement.outputSpace == EditorColorSpace.hlg ||
             timeline.colorManagement.outputSpace == EditorColorSpace.pq ||
             timeline.colorManagement.outputSpace == EditorColorSpace.wideGamut);
+    // HEVC needs a higher CRF for the same perceived quality as x264
+    // (x265 CRF 28 is roughly x264 CRF 23).
+    final hevcOutput =
+        hdrOutput || (!previewMode && settings.format == ExportFormat.mp4Hevc);
+    final crf = videoCrf ?? settings.crf + (hevcOutput && !hdrOutput ? 5 : 0);
     args.addAll([
       '-c:v',
-      hdrOutput ? 'libx265' : 'libx264',
+      hevcOutput ? 'libx265' : 'libx264',
       '-preset',
       videoPreset ?? settings.preset,
       '-crf',
-      '${videoCrf ?? settings.crf}',
+      '$crf',
       '-pix_fmt',
       hdrOutput ? 'yuv420p10le' : 'yuv420p',
+      if (hevcOutput && !hdrOutput) ...[
+        // hvc1 is the sample entry Apple players and most platforms require.
+        '-tag:v',
+        'hvc1',
+        '-x265-params',
+        'log-level=error',
+      ],
       if (hdrOutput) ...[
         '-tag:v',
         'hvc1',
@@ -1525,7 +1566,7 @@ class TimelineExportService {
       timeline: timeline,
       inputs: inputs,
       timelineDuration: timelineDuration,
-      includeAudio: settings.includeAudio,
+      includeAudio: settings.includesAudio,
     );
 
     return filters.join(';');
@@ -4336,7 +4377,7 @@ class TimelineExportService {
     List<TimelineRenderInput> inputs,
     ExportSettings settings,
   ) {
-    if (!settings.includeAudio) return false;
+    if (!settings.includesAudio) return false;
     final soloTrackIds = inputs
         .where((input) => input.track.isSolo)
         .map((input) => input.track.id)

@@ -27,11 +27,23 @@ void main() {
         find.text('Copy to gallery'),
         supportsGallery ? findsOneWidget : findsNothing,
       );
-      await tester.tap(find.text('Render video'));
+      // Defaults never upscale: they match the Best quality preset.
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('export_summary'))).data,
+        'MP4 · H.264 · Original · Source · High',
+      );
+      await tester.tap(find.byKey(const ValueKey('export_preset_gif')));
+      await tester.pump();
+      expect(find.text('Export GIF'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('export_preset_highQuality')));
+      await tester.pump();
+      await tester.tap(find.text('Export video'));
       await tester.pump();
 
       expect(submitted, isNotNull);
       expect(submitted!.saveToGallery, supportsGallery);
+      expect(submitted!.format, ExportFormat.mp4H264);
+      expect(submitted!.matchingPreset, ExportPreset.highQuality);
       expect(tester.takeException(), isNull);
     },
   );

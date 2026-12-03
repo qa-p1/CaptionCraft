@@ -125,7 +125,8 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
         await exportDirectory.create(recursive: true);
         outputPath = path.join(
           exportDirectory.path,
-          '${_safeProjectName()}_${DateTime.now().millisecondsSinceEpoch}.mp4',
+          '${_safeProjectName()}_${DateTime.now().millisecondsSinceEpoch}'
+          '.${widget.settings.fileExtension}',
         );
       }
       job.checkCancelled();
@@ -168,7 +169,7 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
       String? galleryWarning;
       if (widget.settings.saveToGallery && _supportsGallery) {
         try {
-          await Gal.putVideo(outputPath);
+          await _putInGallery(outputPath);
           savedToGallery = true;
         } catch (_) {
           savedToGallery = false;
@@ -277,7 +278,15 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
         false;
   }
 
+  /// GIFs go to the gallery as images so they stay animated.
+  Future<void> _putInGallery(String outputPath) => widget.settings.isGif
+      ? Gal.putImage(outputPath)
+      : Gal.putVideo(outputPath);
+
   Future<bool> _initializePreview(String videoPath) async {
+    // Platform video players do not decode GIF; the success screen shows the
+    // animation with Image.file instead.
+    if (widget.settings.isGif) return File(videoPath).exists();
     VideoPlayerController? createdController;
     try {
       _previewController?.dispose();
@@ -336,7 +345,7 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
     }
     setState(() => _gallerySaveInProgress = true);
     try {
-      await Gal.putVideo(outputPath);
+      await _putInGallery(outputPath);
       if (!mounted) return;
       setState(() {
         _savedToGallery = true;
@@ -645,6 +654,7 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
     final controller = _previewController;
     final canPreview =
         _previewReady && controller != null && controller.value.isInitialized;
+    final gifPath = widget.settings.isGif && _previewReady ? _outputPath : null;
     return ListView(
       key: const ValueKey('success'),
       padding: const EdgeInsets.fromLTRB(18, 14, 18, 34),
@@ -664,7 +674,7 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
                 Container(
                   width: double.infinity,
                   constraints: BoxConstraints(
-                    minHeight: canPreview ? 240 : 210,
+                    minHeight: canPreview || gifPath != null ? 240 : 210,
                     maxHeight: MediaQuery.sizeOf(context).height * 0.52,
                   ),
                   decoration: BoxDecoration(
@@ -673,7 +683,16 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
                     border: Border.all(color: kBorder),
                   ),
                   clipBehavior: Clip.antiAlias,
-                  child: canPreview
+                  child: gifPath != null
+                      ? Center(
+                          child: Image.file(
+                            File(gifPath),
+                            key: const ValueKey('export_gif_preview'),
+                            fit: BoxFit.contain,
+                            gaplessPlayback: true,
+                          ),
+                        )
+                      : canPreview
                       ? _buildVideoPreview(controller)
                       : _buildPreviewUnavailable(),
                 ),

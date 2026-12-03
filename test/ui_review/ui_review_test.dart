@@ -24,6 +24,7 @@ import 'package:caption_craft/features/editor/models/subtitle_entry.dart';
 import 'package:caption_craft/features/editor/models/timeline_models.dart';
 import 'package:caption_craft/features/editor/providers/editor_provider.dart';
 import 'package:caption_craft/features/editor/screens/editor_screen.dart';
+import 'package:caption_craft/features/editor/widgets/export_dialog.dart';
 import 'package:caption_craft/features/home/screens/home_screen.dart';
 import 'package:caption_craft/features/home/screens/processing_screen.dart';
 import 'package:caption_craft/features/settings/screens/api_settings_screen.dart';
@@ -175,6 +176,32 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 300));
     await shot(tester, 'processing-phone');
+  });
+
+  testWidgets('export dialog', (tester) async {
+    useViewSize(tester, _phone);
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: _rootKey,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.darkTheme,
+          home: Scaffold(
+            body: ExportDialog(onExport: (_) {}, hasWorkArea: true),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await shot(tester, 'export-dialog');
+    await tester.tap(find.byKey(const ValueKey('export_customize')));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.drag(
+      find.byType(SingleChildScrollView).last,
+      const Offset(0, -900),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await shot(tester, 'export-dialog-bottom');
   });
 
   testWidgets('editor surfaces', (tester) async {

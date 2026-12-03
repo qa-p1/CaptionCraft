@@ -3675,14 +3675,21 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     String? destinationPath;
     if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
       try {
+        final extension = settings.fileExtension;
+        final safeName = widget.project.name
+            .replaceAll(RegExp(r'[^\w\- ]+'), '')
+            .trim();
         destinationPath = await FilePicker.platform.saveFile(
-          dialogTitle: 'Export video',
-          fileName: 'CaptionCraft_${DateTime.now().millisecondsSinceEpoch}.mp4',
+          dialogTitle: settings.isGif ? 'Export GIF' : 'Export video',
+          fileName:
+              '${safeName.isEmpty ? 'CaptionCraft' : safeName}.$extension',
           type: FileType.custom,
-          allowedExtensions: const ['mp4'],
+          allowedExtensions: [extension],
         );
         if (destinationPath == null || !mounted) return;
-        if (path.extension(destinationPath).isEmpty) destinationPath += '.mp4';
+        if (path.extension(destinationPath).toLowerCase() != '.$extension') {
+          destinationPath += '.$extension';
+        }
       } catch (error) {
         if (mounted) {
           SnackBarHelper.showError(

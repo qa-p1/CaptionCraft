@@ -13,16 +13,21 @@ class ExportOutputTransaction {
   bool _committed = false;
   bool _hasBackup = false;
 
-  String get renderPath => p.join(directory.path, 'render.mp4');
-  String get _backupPath => p.join(directory.path, 'previous.mp4');
+  static const Set<String> supportedExtensions = {'.mp4', '.gif'};
+
+  String get _extension => p.extension(destination.path).toLowerCase();
+  String get renderPath => p.join(directory.path, 'render$_extension');
+  String get _backupPath => p.join(directory.path, 'previous$_extension');
 
   static Future<ExportOutputTransaction> create(
     String outputPath, {
     required Iterable<String> sourcePaths,
   }) async {
     final destination = File(p.normalize(p.absolute(outputPath)));
-    if (p.extension(destination.path).toLowerCase() != '.mp4') {
-      throw ArgumentError('Choose an MP4 export destination.');
+    if (!supportedExtensions.contains(
+      p.extension(destination.path).toLowerCase(),
+    )) {
+      throw ArgumentError('Choose an MP4 or GIF export destination.');
     }
     await destination.parent.create(recursive: true);
     final parent = await destination.parent.resolveSymbolicLinks();
