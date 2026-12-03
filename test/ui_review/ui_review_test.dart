@@ -214,6 +214,21 @@ void main() {
       }
     }
 
+    Future<void> openSheet(String key, String name) async {
+      final finder = find.byKey(ValueKey(key));
+      expect(finder, findsOneWidget, reason: key);
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
+      await shot(tester, name);
+      tester.state<NavigatorState>(find.byType(Navigator).last).pop();
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    await openSheet('dock_primary_media', 'editor-sheet-media');
+    await openSheet('dock_primary_add_audio', 'editor-sheet-audio');
     await openCategory('dock_primary_visual', 'editor-root-visual');
     await openCategory('dock_primary_timeline', 'editor-root-timeline');
 

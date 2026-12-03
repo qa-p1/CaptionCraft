@@ -705,7 +705,7 @@ void main() {
       container.read(playbackProvider).position,
       greaterThan(Duration.zero),
     );
-    expect(find.textContaining('Media is missing'), findsOneWidget);
+    expect(find.textContaining('is missing'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
   });

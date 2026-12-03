@@ -249,9 +249,11 @@ void main() {
       find.byKey(const ValueKey('editor_aspect_ratio_button')),
       findsOneWidget,
     );
+    // Export is the primary action of the editor and is labeled, not an
+    // unexplained icon.
     expect(
       find.descendant(of: find.byType(AppBar), matching: find.text('Export')),
-      findsNothing,
+      findsOneWidget,
     );
 
     expect(find.byKey(const ValueKey('dock_primary_more')), findsNothing);

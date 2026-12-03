@@ -1915,7 +1915,9 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     return AppBar(
       toolbarHeight: 62,
       leadingWidth: 48,
-      titleSpacing: 0,
+      // Without a back button (deep links, tests, desktop single-window
+      // launches) the title would otherwise touch the screen edge.
+      titleSpacing: ModalRoute.of(context)?.canPop == true ? 0 : 16,
       backgroundColor: kBackground,
       bottom: const PreferredSize(
         preferredSize: Size.fromHeight(1),
@@ -1939,7 +1941,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: kTextPrimary,
-                      fontSize: compact ? 13 : 15,
+                      fontSize: compact ? 15 : 16,
                       fontWeight: FontWeight.w800,
                       letterSpacing: -0.25,
                     ),
@@ -1969,23 +1971,22 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                       Flexible(
                         child: Text(
                           _localSaveError != null
-                              ? 'LOCAL SAVE FAILED'
+                              ? 'Save failed'
                               : _isLeaving
-                              ? 'SAVING BEFORE EXIT'
+                              ? 'Saving before exit…'
                               : _isSavingProject
-                              ? 'SAVING LOCALLY'
+                              ? 'Saving…'
                               : _remoteSyncPending
-                              ? 'LOCAL SAVED · SYNC PENDING'
+                              ? 'Saved · backing up'
                               : _lastSavedAt == null
-                              ? 'AUTOSAVE READY'
-                              : 'SAVED LOCALLY',
+                              ? 'Autosave on'
+                              : 'Saved',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             color: kTextSecondary,
-                            fontSize: 7.5,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0.85,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ),
@@ -2029,17 +2030,15 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                       size: 17,
                       color: kTextSecondary,
                     ),
-                    if (!phoneToolbar) ...[
-                      const SizedBox(width: 6),
-                      Text(
-                        _selectedAspectRatioLabel,
-                        style: const TextStyle(
-                          color: kTextPrimary,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                        ),
+                    const SizedBox(width: 6),
+                    Text(
+                      _selectedAspectRatioLabel,
+                      style: const TextStyle(
+                        color: kTextPrimary,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
                       ),
-                    ],
+                    ),
                   ],
                 ),
               ),
@@ -2048,23 +2047,19 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
         ),
         const SizedBox(width: 7),
         Padding(
-          padding: EdgeInsets.fromLTRB(0, 10, compact ? 8 : 12, 10),
-          child: Tooltip(
-            message: 'Export project',
-            child: IconButton.filled(
-              key: const ValueKey('editor_export_button'),
-              onPressed: _showExportDialog,
-              style: IconButton.styleFrom(
-                minimumSize: const Size(40, 40),
-                maximumSize: const Size(40, 40),
-                backgroundColor: kAccent,
-                foregroundColor: kOnAccent,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
+          padding: EdgeInsets.fromLTRB(0, 11, compact ? 8 : 12, 11),
+          child: FilledButton.icon(
+            key: const ValueKey('editor_export_button'),
+            onPressed: _showExportDialog,
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(0, 40),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
               ),
-              icon: const Icon(Icons.ios_share_rounded, size: 19),
             ),
+            icon: const Icon(Icons.ios_share_rounded, size: 18),
+            label: const Text('Export'),
           ),
         ),
       ],
@@ -7566,6 +7561,23 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     }
   }
 
+  Future<void> _relinkClipSource(TimelineClip clip) async {
+    final asset = ref
+        .read(editorProvider)
+        .timeline
+        .assets
+        .where((item) => item.id == clip.assetId)
+        .firstOrNull;
+    if (asset == null) {
+      SnackBarHelper.showWarning(
+        context,
+        'This clip has no source to relink. Replace it from the timeline.',
+      );
+      return;
+    }
+    await _relinkPoolAsset(asset);
+  }
+
   Future<void> _relinkPoolAsset(EditorAssetReference asset) async {
     try {
       final picked = await FilePicker.platform.pickFiles(
@@ -8372,6 +8384,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       targetAspectRatio: _selectedAspectRatioValue,
       desktopMode: desktopMode,
       onFullscreenToggle: () => _setPreviewFullscreen(true),
+      onRelinkRequested: _relinkClipSource,
     );
   }
 
@@ -8401,6 +8414,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
           isFullscreen: true,
           desktopMode: defaultTargetPlatform == TargetPlatform.windows,
           onFullscreenToggle: () => _setPreviewFullscreen(false),
+          onRelinkRequested: _relinkClipSource,
         ),
       ),
     );
@@ -8547,7 +8561,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     }
   }
 
-  Future<void> _openAudioAddSheet(TimelineTrack preferredTrack) async {
+  Future<void> _openAudioAddSheet([TimelineTrack? preferredTrack]) async {
     final option = await showFixedEditorSheet<_AudioAddOption>(
       context: context,
       title: 'Add audio',
@@ -8580,7 +8594,9 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       ),
     );
     if (!mounted || option == null) return;
-    ref.read(editorProvider.notifier).selectTrack(preferredTrack.id);
+    if (preferredTrack != null) {
+      ref.read(editorProvider.notifier).selectTrack(preferredTrack.id);
+    }
     switch (option) {
       case _AudioAddOption.localTrack:
         await _pickAudioMedia(forceNewTrack: true);
@@ -8783,10 +8799,14 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     }
   }
 
-  Future<void> _pickBaseMedia(TimelineTrack targetTrack) async {
+  /// Appends one or more files to the main video track in the order chosen.
+  /// Each file is validated independently so one unreadable clip does not
+  /// discard the rest of the selection.
+  Future<void> _pickBaseMedia([TimelineTrack? targetTrack]) async {
+    final FilePickerResult? result;
     try {
-      final result = await FilePicker.platform.pickFiles(
-        allowMultiple: false,
+      result = await FilePicker.platform.pickFiles(
+        allowMultiple: true,
         type: FileType.custom,
         allowedExtensions: const [
           'mp4',
@@ -8801,73 +8821,167 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
           'gif',
         ],
       );
-      final file = result?.files.firstOrNull;
-      final selectedPath = file?.path;
-      if (file == null || selectedPath == null) return;
-      final filePath = await MediaImportService.persistFile(
-        selectedPath,
-        originalFileName: file.name,
-      );
-      final extension = path.extension(filePath).toLowerCase();
-      final assetType = switch (extension) {
-        '.png' || '.jpg' || '.jpeg' || '.webp' => EditorAssetType.image,
-        '.gif' => EditorAssetType.gif,
-        '.mp4' ||
-        '.mov' ||
-        '.m4v' ||
-        '.webm' ||
-        '.mkv' => EditorAssetType.video,
-        _ => EditorAssetType.unknown,
-      };
-      if (assetType == EditorAssetType.unknown) {
-        throw Exception('This file cannot be used as base-layer media.');
-      }
-      final clipType = switch (assetType) {
-        EditorAssetType.image => TimelineTrackType.image,
-        EditorAssetType.gif => TimelineTrackType.gif,
-        _ => TimelineTrackType.video,
-      };
-      Map<String, dynamic> mediaInfo = const {};
-      if (assetType != EditorAssetType.image) {
-        mediaInfo = await FFmpegService.getMediaInfo(filePath);
-      } else {
-        try {
-          mediaInfo = await FFmpegService.getMediaInfo(filePath);
-        } catch (_) {
-          // Static images have a predictable editable duration even on
-          // platforms where ffprobe does not return stream timing.
-        }
-      }
-      var sourceDuration = Duration(
-        milliseconds: (mediaInfo['durationMs'] as int?) ?? 0,
-      );
-      if (assetType == EditorAssetType.video &&
-          sourceDuration <= Duration.zero) {
-        throw Exception('Could not read the selected video duration.');
-      }
-      if (sourceDuration <= Duration.zero) {
-        sourceDuration = const Duration(seconds: 4);
-      }
-      if (!mounted) return;
-      _insertClipIntoTimeline(
-        section: TimelineTrackSection.baseVideo,
-        assetType: assetType,
-        clipType: clipType,
-        sourcePath: filePath,
-        label: file.name,
-        sourceDuration: sourceDuration,
-        appendToMainTrack: true,
-        preferredTrackId: targetTrack.id,
-        metadata: _editorMediaMetadata(mediaInfo),
-        enableEmbeddedAudio:
-            assetType == EditorAssetType.video && mediaInfo['hasAudio'] == true,
-      );
     } catch (error) {
+      if (mounted) {
+        SnackBarHelper.showError(context, 'Could not open media: $error');
+      }
+      return;
+    }
+    final files = result?.files.where((file) => file.path != null).toList();
+    if (files == null || files.isEmpty) return;
+    final preferredTrackId =
+        targetTrack?.id ??
+        ref
+            .read(editorProvider)
+            .timeline
+            .tracks
+            .where((track) => track.section == TimelineTrackSection.baseVideo)
+            .firstOrNull
+            ?.id;
+    var added = 0;
+    final failures = <String>[];
+    for (final file in files) {
       if (!mounted) return;
+      try {
+        await _appendBaseMediaFile(file, preferredTrackId);
+        added++;
+      } catch (error) {
+        failures.add(
+          '${file.name}: ${error.toString().replaceFirst('Exception: ', '')}',
+        );
+      }
+    }
+    if (!mounted) return;
+    if (failures.isNotEmpty) {
       SnackBarHelper.showError(
         context,
-        'Could not add base media: ${error.toString().replaceFirst('Exception: ', '')}',
+        failures.length == 1
+            ? 'Could not add ${failures.single}'
+            : 'Could not add ${failures.length} files. ${failures.first}',
       );
+    } else if (added > 1) {
+      SnackBarHelper.showSuccess(context, '$added clips added to the end.');
+    }
+  }
+
+  Future<void> _appendBaseMediaFile(
+    PlatformFile file,
+    String? preferredTrackId,
+  ) async {
+    final filePath = await MediaImportService.persistFile(
+      file.path!,
+      originalFileName: file.name,
+    );
+    final extension = path.extension(filePath).toLowerCase();
+    final assetType = switch (extension) {
+      '.png' || '.jpg' || '.jpeg' || '.webp' => EditorAssetType.image,
+      '.gif' => EditorAssetType.gif,
+      '.mp4' || '.mov' || '.m4v' || '.webm' || '.mkv' => EditorAssetType.video,
+      _ => EditorAssetType.unknown,
+    };
+    if (assetType == EditorAssetType.unknown) {
+      throw Exception('This file cannot be used as base-layer media.');
+    }
+    final clipType = switch (assetType) {
+      EditorAssetType.image => TimelineTrackType.image,
+      EditorAssetType.gif => TimelineTrackType.gif,
+      _ => TimelineTrackType.video,
+    };
+    Map<String, dynamic> mediaInfo = const {};
+    if (assetType != EditorAssetType.image) {
+      mediaInfo = await FFmpegService.getMediaInfo(filePath);
+    } else {
+      try {
+        mediaInfo = await FFmpegService.getMediaInfo(filePath);
+      } catch (_) {
+        // Static images have a predictable editable duration even on
+        // platforms where ffprobe does not return stream timing.
+      }
+    }
+    var sourceDuration = Duration(
+      milliseconds: (mediaInfo['durationMs'] as int?) ?? 0,
+    );
+    if (assetType == EditorAssetType.video && sourceDuration <= Duration.zero) {
+      throw Exception('Could not read the selected video duration.');
+    }
+    if (sourceDuration <= Duration.zero) {
+      sourceDuration = const Duration(seconds: 4);
+    }
+    if (!mounted) return;
+    _insertClipIntoTimeline(
+      section: TimelineTrackSection.baseVideo,
+      assetType: assetType,
+      clipType: clipType,
+      sourcePath: filePath,
+      label: file.name,
+      sourceDuration: sourceDuration,
+      appendToMainTrack: true,
+      preferredTrackId: preferredTrackId,
+      metadata: _editorMediaMetadata(mediaInfo),
+      enableEmbeddedAudio:
+          assetType == EditorAssetType.video && mediaInfo['hasAudio'] == true,
+    );
+  }
+
+  /// One entry point for everything visual: main-track clips, layers,
+  /// libraries and web media. Reached from the dock without selecting a
+  /// track first.
+  Future<void> _openMediaAddSheet() async {
+    final option = await showFixedEditorSheet<String>(
+      context: context,
+      title: 'Add media',
+      subtitle: 'Videos, photos, stickers and stock footage',
+      icon: Icons.add_photo_alternate_outlined,
+      heightFactor: 0.62,
+      builder: (sheetContext) => SingleChildScrollView(
+        child: Column(
+          children: [
+            _buildAddOptionTile(
+              icon: Icons.video_library_outlined,
+              title: 'Add to main video',
+              subtitle: 'Append clips or photos to the end of your story',
+              onTap: () => Navigator.pop(sheetContext, 'main'),
+            ),
+            _buildAddOptionTile(
+              icon: Icons.picture_in_picture_alt_outlined,
+              title: 'Overlay video',
+              subtitle: 'Picture-in-picture layer at the playhead',
+              onTap: () => Navigator.pop(sheetContext, 'overlayVideo'),
+            ),
+            _buildAddOptionTile(
+              icon: Icons.photo_outlined,
+              title: 'Overlay photo',
+              subtitle: 'Logo, image or screenshot at the playhead',
+              onTap: () => Navigator.pop(sheetContext, 'overlayPhoto'),
+            ),
+            _buildAddOptionTile(
+              icon: Icons.emoji_emotions_outlined,
+              title: 'Elements',
+              subtitle: 'GIFs, stickers, stock media and backgrounds',
+              onTap: () => Navigator.pop(sheetContext, 'elements'),
+            ),
+            _buildAddOptionTile(
+              icon: Icons.travel_explore_rounded,
+              title: 'From the web',
+              subtitle: 'Download from YouTube, Instagram or a link',
+              onTap: () => Navigator.pop(sheetContext, 'web'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || option == null) return;
+    switch (option) {
+      case 'main':
+        await _pickBaseMedia();
+      case 'overlayVideo':
+        await _pickOverlayMedia(videosOnly: true);
+      case 'overlayPhoto':
+        await _pickOverlayMedia(photosOnly: true);
+      case 'elements':
+        await _openElementsLibrarySheet();
+      case 'web':
+        await _openDiscoverSheet();
     }
   }
 
@@ -10793,24 +10907,55 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     final timeline = _category('Timeline', Icons.view_timeline_rounded);
     if (clip == null) {
       return [
-        pick(_textDockActions(clip, capabilities), 'Add Text', 'add_text'),
-        captions,
-        _category('Visual', Icons.auto_fix_high_rounded),
         _ActionSpec(
-          key: const ValueKey('dock_primary_discover'),
+          key: const ValueKey('dock_primary_media'),
           group: 'Media',
-          label: 'Discover',
-          tooltip: 'Find and download media',
-          icon: Icons.travel_explore_rounded,
-          onTap: _openDiscoverSheet,
+          label: 'Media',
+          tooltip: 'Add videos, photos, stickers or web media',
+          icon: Icons.add_photo_alternate_outlined,
+          onTap: _openMediaAddSheet,
         ),
+        _ActionSpec(
+          key: const ValueKey('dock_primary_add_audio'),
+          group: 'Audio',
+          label: 'Audio',
+          tooltip: 'Add music, sound effects or a voiceover',
+          icon: Icons.music_note_rounded,
+          onTap: _openAudioAddSheet,
+        ),
+        pick(
+          _textDockActions(clip, capabilities),
+          'Add Text',
+          'add_text',
+        ).copyWith(label: 'Text'),
+        captions,
+        _ActionSpec(
+          key: const ValueKey('dock_primary_elements'),
+          group: 'Media',
+          label: 'Stickers',
+          tooltip: 'GIFs, stickers and stock media',
+          icon: Icons.emoji_emotions_outlined,
+          onTap: _openElementsLibrarySheet,
+        ),
+        _category(
+          'Visual',
+          Icons.auto_fix_high_rounded,
+        ).copyWith(label: 'Effects'),
         _ActionSpec(
           key: const ValueKey('dock_primary_studio'),
           group: 'Studio',
-          label: 'Studio',
-          tooltip: 'Open Creator Lab',
+          label: 'Caption Lab',
+          tooltip: 'Clean up, retime and polish captions',
           icon: Icons.auto_awesome_rounded,
           onTap: _openCreatorLab,
+        ),
+        _ActionSpec(
+          key: const ValueKey('dock_primary_canvas_root'),
+          group: 'Canvas',
+          label: 'Canvas',
+          tooltip: 'Aspect ratio and background',
+          icon: Icons.crop_rounded,
+          onTap: _openCanvasSettingsSheet,
         ),
         timeline,
       ];
