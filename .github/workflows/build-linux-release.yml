@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "release-readiness-*"
+      - "claude/**"
     paths:
       - "lib/**"
       - "linux/**"
