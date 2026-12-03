@@ -75,6 +75,8 @@ import '../widgets/voiceover_sheet.dart';
 import '../widgets/remove_pauses_sheet.dart';
 import '../widgets/translate_captions_sheet.dart';
 import '../widgets/speed_ramp_sheet.dart';
+import '../widgets/text_to_speech_sheet.dart';
+import '../../../core/utils/text_to_speech_service.dart';
 import '../services/timeline_speed_ramp.dart';
 import '../../../core/utils/caption_translation_service.dart';
 import '../services/timeline_range_removal.dart';
@@ -1141,7 +1143,7 @@ enum _OverlayAddOption { photos, videos, elements }
 
 enum _TextAddOption { addText, subtitles }
 
-enum _AudioAddOption { voiceover, music, sfx, localTrack }
+enum _AudioAddOption { voiceover, speech, music, sfx, localTrack }
 
 enum _LastVisualAction { cancel, replace }
 
@@ -8699,7 +8701,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       title: 'Add audio',
       subtitle: 'Narrate, score or add sound from this device',
       icon: Icons.graphic_eq_rounded,
-      heightFactor: 0.58,
+      heightFactor: 0.66,
       builder: (sheetContext) => SingleChildScrollView(
         child: Column(
           children: [
@@ -8709,6 +8711,12 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
               subtitle: 'Record narration from the playhead',
               onTap: () =>
                   Navigator.pop(sheetContext, _AudioAddOption.voiceover),
+            ),
+            _buildAddOptionTile(
+              icon: Icons.record_voice_over_rounded,
+              title: 'Text to speech',
+              subtitle: 'Turn a script into narration with an AI voice',
+              onTap: () => Navigator.pop(sheetContext, _AudioAddOption.speech),
             ),
             _buildAddOptionTile(
               icon: Icons.library_music_outlined,
@@ -8740,12 +8748,100 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     switch (option) {
       case _AudioAddOption.voiceover:
         await _openVoiceoverSheet();
+      case _AudioAddOption.speech:
+        await _openTextToSpeechSheet();
       case _AudioAddOption.music:
         await _openSfxLibrarySheet(category: OpenverseAudioCategory.music);
       case _AudioAddOption.sfx:
         await _openSfxLibrarySheet();
       case _AudioAddOption.localTrack:
         await _pickAudioMedia(forceNewTrack: true);
+    }
+  }
+
+  Future<void> _openTextToSpeechSheet({
+    String initialText = '',
+    Duration? start,
+  }) async {
+    ref
+        .read(playbackProvider.notifier)
+        .requestTransport(PlaybackTransportCommand.pause);
+    if (!TextToSpeechService.isConfigured) {
+      final vault = ApiKeys.active;
+      if (vault != null) {
+        await Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => ApiSettingsScreen(vault: vault),
+          ),
+        );
+      }
+      if (!mounted) return;
+      if (!TextToSpeechService.isConfigured) {
+        SnackBarHelper.showInfo(
+          context,
+          'Connect Groq in Connected services to generate speech.',
+        );
+        return;
+      }
+    }
+    final at = start ?? ref.read(playbackProvider).position;
+    String clock(Duration value) =>
+        '${value.inMinutes.toString().padLeft(2, '0')}:'
+        '${(value.inSeconds % 60).toString().padLeft(2, '0')}';
+    final service = TextToSpeechService();
+    final speech =
+        await showModalBottomSheet<({String path, Duration duration})>(
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: Colors.transparent,
+          barrierColor: Colors.black.withValues(alpha: 0.3),
+          builder: (_) => TextToSpeechSheet(
+            initialText: initialText,
+            placementLabel: 'at ${clock(at)}',
+            synthesize: (text, voice, onProgress) =>
+                service.synthesize(text, voice: voice, onProgress: onProgress),
+          ),
+        );
+    if (!mounted || speech == null) return;
+    try {
+      final filePath = await MediaImportService.persistFile(speech.path);
+      if (!mounted) return;
+      final count = ref
+          .read(editorProvider)
+          .timeline
+          .tracks
+          .expand((track) => track.clips)
+          .where((clip) => clip.label.startsWith('Narration'))
+          .length;
+      final inserted = _insertClipIntoTimeline(
+        section: TimelineTrackSection.audio,
+        assetType: EditorAssetType.audio,
+        clipType: TimelineTrackType.audio,
+        label: 'Narration ${count + 1}',
+        sourcePath: filePath,
+        sourceDuration: speech.duration,
+        forceNewTrack: true,
+        requestedStart: at,
+        metadata: {
+          'durationMs': speech.duration.inMilliseconds,
+          'hasAudio': true,
+          'origin': 'text_to_speech',
+        },
+      );
+      if (!mounted) return;
+      if (inserted) {
+        SnackBarHelper.showSuccess(context, 'Narration added at ${clock(at)}');
+      } else {
+        SnackBarHelper.showError(
+          context,
+          'Could not place the narration at ${clock(at)}.',
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        SnackBarHelper.showError(context, 'Could not add narration: $error');
+      }
     }
   }
 
@@ -12260,6 +12356,19 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
         icon: Icons.edit_rounded,
         onTap: textClip && capabilities.canEdit
             ? () => _editTextClip(clip!)
+            : null,
+      ),
+      _ActionSpec(
+        key: const ValueKey('dock_tool_read_aloud'),
+        group: 'Create',
+        label: 'Read aloud',
+        tooltip: 'Turn this text into narration with an AI voice',
+        icon: Icons.record_voice_over_rounded,
+        onTap: textClip
+            ? () => _openTextToSpeechSheet(
+                initialText: clip!.text ?? clip.label,
+                start: clip.startTime,
+              )
             : null,
       ),
       _ActionSpec(

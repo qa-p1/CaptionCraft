@@ -26,6 +26,7 @@ import 'package:caption_craft/features/editor/providers/editor_provider.dart';
 import 'package:caption_craft/features/editor/screens/editor_screen.dart';
 import 'package:caption_craft/features/editor/services/timeline_range_removal.dart';
 import 'package:caption_craft/features/editor/widgets/speed_ramp_sheet.dart';
+import 'package:caption_craft/features/editor/widgets/text_to_speech_sheet.dart';
 import 'package:caption_craft/features/editor/widgets/translate_captions_sheet.dart';
 import 'package:caption_craft/features/editor/widgets/export_dialog.dart';
 import 'package:caption_craft/features/editor/widgets/remove_pauses_sheet.dart';
@@ -295,6 +296,36 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump(const Duration(milliseconds: 600));
     await shot(tester, 'editor-translate-captions');
+  });
+
+  testWidgets('text to speech sheet', (tester) async {
+    useViewSize(tester, _phone);
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: _rootKey,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.darkTheme,
+          home: Scaffold(
+            backgroundColor: Colors.black,
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: TextToSpeechSheet(
+                initialText:
+                    'Three edits that make any vlog feel cinematic. '
+                    'Number one: cut on the action.',
+                placementLabel: 'at 00:04',
+                synthesize: (text, voice, onProgress) async =>
+                    (path: '', duration: Duration.zero),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 600));
+    await shot(tester, 'editor-text-to-speech');
   });
 
   testWidgets('editor surfaces', (tester) async {
