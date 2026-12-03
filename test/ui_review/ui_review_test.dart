@@ -25,6 +25,8 @@ import 'package:caption_craft/features/editor/models/timeline_models.dart';
 import 'package:caption_craft/features/editor/providers/editor_provider.dart';
 import 'package:caption_craft/features/editor/screens/editor_screen.dart';
 import 'package:caption_craft/features/editor/services/timeline_range_removal.dart';
+import 'package:caption_craft/features/editor/widgets/speed_ramp_sheet.dart';
+import 'package:caption_craft/features/editor/widgets/translate_captions_sheet.dart';
 import 'package:caption_craft/features/editor/widgets/export_dialog.dart';
 import 'package:caption_craft/features/editor/widgets/remove_pauses_sheet.dart';
 import 'package:caption_craft/features/home/screens/home_screen.dart';
@@ -234,6 +236,65 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump(const Duration(milliseconds: 600));
     await shot(tester, 'editor-remove-pauses');
+  });
+
+  testWidgets('speed ramp sheet', (tester) async {
+    useViewSize(tester, _phone);
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: _rootKey,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.darkTheme,
+          home: Scaffold(
+            backgroundColor: Colors.black,
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: SpeedRampSheet(
+                clip: TimelineClip(
+                  id: 'clip',
+                  trackId: 'base',
+                  type: TimelineTrackType.video,
+                  label: 'Skate line',
+                  startTime: Duration.zero,
+                  endTime: const Duration(seconds: 6),
+                  sourceDuration: const Duration(seconds: 6),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 600));
+    await shot(tester, 'editor-speed-ramp');
+  });
+
+  testWidgets('translate captions sheet', (tester) async {
+    useViewSize(tester, _phone);
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: _rootKey,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.darkTheme,
+          home: Scaffold(
+            backgroundColor: Colors.black,
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: TranslateCaptionsSheet(
+                cueCount: 48,
+                translate: (language, onProgress) async => const [],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 600));
+    await shot(tester, 'editor-translate-captions');
   });
 
   testWidgets('editor surfaces', (tester) async {

@@ -99,9 +99,23 @@ class _TranslateCaptionsSheetState extends State<TranslateCaptionsSheet> {
             style: TextStyle(color: kTextSecondary, fontSize: 13, height: 1.4),
           ),
           const SizedBox(height: 14),
+          TextField(
+            key: const ValueKey('translate_custom_language'),
+            controller: _customLanguage,
+            enabled: !_running,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(
+              labelText: 'Another language',
+              hintText: 'e.g. Tamil, Swahili, Brazilian Portuguese',
+              prefixIcon: Icon(Icons.edit_rounded, size: 18),
+            ),
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) => _run(),
+          ),
+          const SizedBox(height: 12),
           Wrap(
             spacing: 8,
-            runSpacing: 8,
+            runSpacing: 2,
             children: [
               for (final language in CaptionTranslationService.languages)
                 ChoiceChip(
@@ -118,20 +132,6 @@ class _TranslateCaptionsSheetState extends State<TranslateCaptionsSheet> {
                         }),
                 ),
             ],
-          ),
-          const SizedBox(height: 14),
-          TextField(
-            key: const ValueKey('translate_custom_language'),
-            controller: _customLanguage,
-            enabled: !_running,
-            textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(
-              labelText: 'Another language',
-              hintText: 'e.g. Tamil, Swahili, Brazilian Portuguese',
-              prefixIcon: Icon(Icons.edit_rounded, size: 18),
-            ),
-            onChanged: (_) => setState(() {}),
-            onSubmitted: (_) => _run(),
           ),
           const SizedBox(height: 16),
           if (_running) ...[

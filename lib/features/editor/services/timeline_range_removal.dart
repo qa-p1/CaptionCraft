@@ -99,7 +99,7 @@ final class TimelineRangeRemoval {
         final pieces = <TimelineClip>[];
         for (var index = 0; index < keep.length; index++) {
           final span = keep[index];
-          final piece = _slice(
+          final piece = slice(
             clip,
             span,
             newStart: map(span.start),
@@ -339,7 +339,9 @@ final class TimelineRangeRemoval {
     return kept.where((span) => span.duration >= minimumPiece).toList();
   }
 
-  static TimelineClip _slice(
+  /// The part of [clip] inside [span] (timeline time), starting at [newStart].
+  /// Source range, keyframes, effects, fades and transitions follow the cut.
+  static TimelineClip slice(
     TimelineClip clip,
     TimelineSpan span, {
     required Duration newStart,

@@ -11,6 +11,7 @@ import '../providers/editor_provider.dart';
 import '../providers/subtitle_provider.dart';
 import 'timeline_keyframe_editing.dart';
 import 'timeline_range_removal.dart';
+import 'timeline_speed_ramp.dart';
 
 /// Commands that can be issued by the timeline, keyboard router, menus, and
 /// clip context menus.  Keeping the identifiers here gives every entry point
@@ -299,6 +300,32 @@ class TimelineEditorController extends ChangeNotifier {
 
   /// Cuts [spans] out of the whole timeline and closes the gaps, as one undo
   /// step that keeps captions in sync. Used by Remove pauses.
+  /// Ramps a clip's speed along [preset] as one undoable edit and selects
+  /// the grouped pieces.
+  TimelineSpeedRampResult applySpeedRamp(
+    String clipId,
+    SpeedRampPreset preset,
+  ) {
+    final result = TimelineSpeedRamp.apply(
+      timeline: _editorState.timeline,
+      entries: _subtitleState.entries,
+      clipId: clipId,
+      preset: preset,
+    );
+    if (!result.succeeded) {
+      _feedback(result.error!);
+      return result;
+    }
+    if (!_commit(result.timeline!, entries: result.entries)) {
+      return const TimelineSpeedRampResult.failure(
+        'That ramp would overlap another clip in the same track.',
+      );
+    }
+    editor.selectClipIds(result.pieceIds);
+    notifyListeners();
+    return result;
+  }
+
   TimelineRangeRemovalResult removeTimeRanges(Iterable<TimelineSpan> spans) {
     final result = TimelineRangeRemoval.remove(
       timeline: _editorState.timeline,

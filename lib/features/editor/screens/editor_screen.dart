@@ -74,6 +74,8 @@ import '../widgets/sfx_library_sheet.dart';
 import '../widgets/voiceover_sheet.dart';
 import '../widgets/remove_pauses_sheet.dart';
 import '../widgets/translate_captions_sheet.dart';
+import '../widgets/speed_ramp_sheet.dart';
+import '../services/timeline_speed_ramp.dart';
 import '../../../core/utils/caption_translation_service.dart';
 import '../services/timeline_range_removal.dart';
 import '../../../core/utils/silence_detection_service.dart';
@@ -7180,6 +7182,27 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     );
   }
 
+  Future<void> _openSpeedRampSheet(TimelineClip clip) async {
+    final preset = await showModalBottomSheet<SpeedRampPreset>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.3),
+      builder: (_) => SpeedRampSheet(clip: clip),
+    );
+    if (preset == null || !mounted) return;
+    final result = _timelineCommandController.applySpeedRamp(clip.id, preset);
+    if (!result.succeeded) {
+      SnackBarHelper.showError(context, result.error!);
+      return;
+    }
+    _scheduleProjectSave(immediate: true, changeType: 'speed_ramp');
+    SnackBarHelper.showSuccess(
+      context,
+      '${preset.label} ramp applied. Undo restores the original clip.',
+    );
+  }
+
   Future<void> _openTranslateCaptionsSheet() async {
     final entries = ref.read(subtitleProvider).entries;
     if (entries.isEmpty) {
@@ -11506,6 +11529,21 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
         icon: Icons.av_timer_rounded,
         onTap: editable && clip.supportsSourceTiming
             ? () => _openTimingSheet(clip)
+            : null,
+      ),
+      _ActionSpec(
+        key: const ValueKey('dock_tool_speed_ramp'),
+        group: 'Timing',
+        label: 'Ramp',
+        tooltip: 'Speed ramp: fast-slow-fast curves like Montage and Hero',
+        icon: Icons.speed_rounded,
+        onTap:
+            editable &&
+                clip.supportsSourceTiming &&
+                !clip.freezeFrame &&
+                (clip.type == TimelineTrackType.video ||
+                    clip.type == TimelineTrackType.audio)
+            ? () => _openSpeedRampSheet(clip)
             : null,
       ),
       _ActionSpec(
