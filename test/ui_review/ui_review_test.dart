@@ -659,6 +659,95 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     }
   });
+
+  testWidgets('elements and motion', (tester) async {
+    final project = sampleProjects()[2];
+    final container = ProviderContainer(
+      overrides: [currentUserProvider.overrideWithValue(null)],
+    );
+    addTearDown(container.dispose);
+    useViewSize(tester, _phone);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: RepaintBoundary(
+          key: _rootKey,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.darkTheme,
+            home: EditorScreen(project: project),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 650));
+    Future<void> settle() async {
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 150));
+      }
+    }
+
+    final elements = find.byKey(const ValueKey('dock_primary_elements'));
+    await tester.ensureVisible(elements);
+    await tester.tap(elements);
+    await settle();
+    await shot(tester, 'elements');
+    for (final nav in ['overlays', 'luts', 'background-videos', 'giphy']) {
+      final tab = find.byKey(ValueKey('element-library-nav-$nav'));
+      if (tab.evaluate().isEmpty) continue;
+      await tester.ensureVisible(tab);
+      await tester.tap(tab);
+      await settle();
+      await shot(tester, 'elements-$nav');
+    }
+    await tester.tapAt(const Offset(195, 40));
+    await settle();
+    final navigator = tester.state<NavigatorState>(
+      find.byType(Navigator).first,
+    );
+    navigator.popUntil((route) => route.isFirst);
+    await settle();
+
+    final video = container
+        .read(editorProvider)
+        .timeline
+        .tracks
+        .expand((track) => track.clips)
+        .firstWhere((clip) => clip.type == TimelineTrackType.video);
+    container.read(editorProvider.notifier)
+      ..selectTrack(video.trackId)
+      ..selectClip(video.id);
+    await settle();
+    final animate = find.byKey(const ValueKey('dock_primary_animation'));
+    await tester.ensureVisible(animate);
+    await tester.tap(animate);
+    await settle();
+    await shot(tester, 'motion');
+    await tester.tap(find.byKey(const ValueKey('motion_preset_gentlePush')));
+    await settle();
+    await tester.tap(find.byKey(const ValueKey('clip_animation_in_fade')));
+    await settle();
+    await tester.drag(
+      find.byKey(const ValueKey('motion_preset_float')),
+      const Offset(0, -450),
+    );
+    await settle();
+    await shot(tester, 'motion-2');
+    navigator.popUntil((route) => route.isFirst);
+    await settle();
+
+    final keyframe = find.byKey(const ValueKey('dock_primary_keyframe'));
+    await tester.ensureVisible(keyframe);
+    await tester.tap(keyframe);
+    await settle();
+    await shot(tester, 'keyframe-tools');
+    await tester.tap(find.byKey(const ValueKey('dock_tool_graph')));
+    await settle();
+    await shot(tester, 'keyframe-graph');
+    await tester.tap(find.byKey(const ValueKey('keyframe_graph_select_all')));
+    await settle();
+    await shot(tester, 'keyframe-graph-selected');
+  });
 }
 
 final _rootKey = GlobalKey();

@@ -44,6 +44,8 @@ import '../../settings/screens/api_settings_screen.dart';
 import '../models/subtitle_entry.dart';
 import '../models/subtitle_style_model.dart';
 import '../models/keyframe_curve_presets.dart';
+import '../models/clip_motion_presets.dart';
+import '../widgets/clip_animation_controls.dart';
 import '../widgets/motion_preset_gallery.dart';
 import '../models/timeline_models.dart';
 import '../models/export_settings.dart';
@@ -2792,9 +2794,16 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       );
       return;
     }
-    final resolvedInitial = properties.contains(initialProperty)
+    // Open on a channel that is already animated rather than an empty one.
+    final animated = {for (final frame in liveClip.keyframes) frame.property};
+    final resolvedInitial =
+        properties.contains(initialProperty) &&
+            (animated.isEmpty || animated.contains(initialProperty))
         ? initialProperty
-        : properties.first;
+        : properties.firstWhere(
+            animated.contains,
+            orElse: () => properties.first,
+          );
 
     await showModalBottomSheet<void>(
       context: context,
@@ -2840,8 +2849,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
           final playback = sheetRef.watch(playbackProvider);
           return ResizableEditorSheet(
             title: 'Keyframe graph',
-            subtitle:
-                '${currentClip.label} • Curves are shared by preview and export',
+            subtitle: currentClip.label,
             icon: Icons.multiline_chart_rounded,
             initialHeightFactor: 0.78,
             minHeightFactor: 0.52,
@@ -11557,17 +11565,18 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     return [
       _ActionSpec(
         group: 'States',
-        label: hasCurrent ? 'Update State' : 'Add State',
-        tooltip:
-            'Capture position, scale, rotation, opacity and supported effect/audio values together',
+        label: hasCurrent ? 'Update key' : 'Add key',
+        tooltip: hasCurrent
+            ? 'Save the current position, scale, rotation, opacity and effect values into this keyframe'
+            : 'Add a keyframe here that remembers position, scale, rotation, opacity and effect values',
         icon: hasCurrent ? Icons.diamond_rounded : Icons.add_rounded,
         active: hasCurrent,
         onTap: canAnimate ? () => _addSelectedKeyframeState() : null,
       ),
       _ActionSpec(
         group: 'States',
-        label: 'Delete',
-        tooltip: 'Delete the complete keyframe state at the playhead',
+        label: 'Delete key',
+        tooltip: 'Delete the keyframe at the playhead',
         icon: Icons.delete_outline_rounded,
         onTap: capabilities.canEdit && hasCurrent
             ? _deleteSelectedKeyframeState
@@ -11575,22 +11584,22 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       ),
       _ActionSpec(
         group: 'States',
-        label: 'Previous',
-        tooltip: 'Move the playhead to the previous keyframe state',
+        label: 'Prev key',
+        tooltip: 'Jump to the previous keyframe',
         icon: Icons.skip_previous_rounded,
         onTap: hasPrevious ? () => _seekSelectedKeyframe(previous: true) : null,
       ),
       _ActionSpec(
         group: 'States',
-        label: 'Next',
-        tooltip: 'Move the playhead to the next keyframe state',
+        label: 'Next key',
+        tooltip: 'Jump to the next keyframe',
         icon: Icons.skip_next_rounded,
         onTap: hasNext ? () => _seekSelectedKeyframe(previous: false) : null,
       ),
       _ActionSpec(
         group: 'Curves',
         label: 'Graph',
-        tooltip: 'Open the property graph with editable Bézier handles',
+        tooltip: 'Edit values and curves on a graph',
         icon: Icons.multiline_chart_rounded,
         active: clip?.hasKeyframes == true,
         onTap:
@@ -11603,8 +11612,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       ),
       _ActionSpec(
         group: 'Curves',
-        label: 'Presets',
-        tooltip: 'Choose the outgoing curve for every channel in this state',
+        label: 'Easing',
+        tooltip: 'Choose how motion eases out of this keyframe',
         icon: Icons.ssid_chart_rounded,
         onTap:
             capabilities.canEdit &&
@@ -11616,11 +11625,25 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       ),
       _ActionSpec(
         group: 'Curves',
-        label: 'Clear All',
-        tooltip: 'Remove all animation keyframes from the selected clip',
+        label: 'Clear all',
+        tooltip: 'Remove every keyframe from this clip',
         icon: Icons.delete_sweep_rounded,
         onTap: capabilities.canEdit && clip?.hasKeyframes == true
-            ? () => ref.read(editorProvider.notifier).removeKeyframes(clip!.id)
+            ? () {
+                final editor = ref.read(editorProvider.notifier);
+                if (!editor.removeKeyframes(clip!.id)) return;
+                ScaffoldMessenger.maybeOf(context)
+                  ?..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(
+                      content: const Text('Keyframes cleared'),
+                      action: SnackBarAction(
+                        label: 'Undo',
+                        onPressed: editor.undo,
+                      ),
+                    ),
+                  );
+              }
             : null,
       ),
       _ActionSpec(
@@ -14475,150 +14498,139 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
   }
 
   Widget _buildClipAnimationSheet(TimelineClip clip, TimelineTrack track) {
-    const animationOptions = [
-      (TransitionType.none, 'None'),
-      (TransitionType.fade, 'Fade'),
-      (TransitionType.slideLeft, 'Slide Left'),
-      (TransitionType.slideRight, 'Slide Right'),
-      (TransitionType.slideUp, 'Slide Up'),
-      (TransitionType.slideDown, 'Slide Down'),
-      (TransitionType.zoom, 'Zoom'),
-      (TransitionType.zoomOut, 'Zoom out'),
-      (TransitionType.pop, 'Pop'),
-      (TransitionType.spin, 'Spin'),
-      (TransitionType.slideUpLeft, 'Up-left'),
-      (TransitionType.slideUpRight, 'Up-right'),
-    ];
     final isAudioTrack = track.section == TimelineTrackSection.audio;
-    final sheetTitle = isAudioTrack
-        ? 'Audio Animation'
-        : track.section == TimelineTrackSection.baseVideo
-        ? 'Clip Animation'
-        : 'Overlay Animation';
     final maximumFadeMs = math.max(1, clip.duration.inMilliseconds ~/ 2);
     final fadeDivisions = math.max(1, math.min(200, maximumFadeMs ~/ 50));
+    final sliderTheme = SliderThemeData(
+      activeTrackColor: kAccent,
+      inactiveTrackColor: kBorder,
+      thumbColor: kAccent,
+      overlayColor: kAccent.withValues(alpha: 0.14),
+      showValueIndicator: ShowValueIndicator.never,
+    );
+
+    if (isAudioTrack) {
+      Widget fade(String label, String key, int value, bool fadeIn) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ClipAnimationLabel(
+            label,
+            value: value == 0 ? 'Off' : formatAnimationLength(value),
+          ),
+          SliderTheme(
+            data: sliderTheme,
+            child: Slider(
+              key: ValueKey(key),
+              value: value.toDouble().clamp(0, maximumFadeMs).toDouble(),
+              min: 0,
+              max: maximumFadeMs.toDouble(),
+              divisions: fadeDivisions,
+              semanticFormatterCallback: (value) =>
+                  formatAnimationLength(value.round()),
+              onChangeStart: (_) =>
+                  ref.read(editorProvider.notifier).beginTimelineGestureEdit(),
+              onChanged: (value) => fadeIn
+                  ? _updateSelectedClipAudioMix(clip, fadeInMs: value.round())
+                  : _updateSelectedClipAudioMix(clip, fadeOutMs: value.round()),
+              onChangeEnd: (_) =>
+                  ref.read(editorProvider.notifier).endTimelineGestureEdit(),
+            ),
+          ),
+        ],
+      );
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          fade('Fade in', 'clip_audio_fade_in', clip.audioMix.fadeInMs, true),
+          const SizedBox(height: 8),
+          fade(
+            'Fade out',
+            'clip_audio_fade_out',
+            clip.audioMix.fadeOutMs,
+            false,
+          ),
+        ],
+      );
+    }
+
+    final hasInOut =
+        clip.introTransition.type != TransitionType.none ||
+        clip.outroTransition.type != TransitionType.none;
+    final lengthMs =
+        (clip.introTransition.type != TransitionType.none
+                ? clip.introTransition.durationMs
+                : clip.outroTransition.durationMs)
+            .clamp(150, 2000);
+
+    void pick(TransitionType type, {required bool intro}) {
+      final current = intro ? clip.introTransition : clip.outroTransition;
+      _updateSelectedClipTransition(
+        clip: clip,
+        updateIntro: intro,
+        updateOutro: !intro,
+        type: type,
+        durationMs: type == TransitionType.none
+            ? 0
+            : math.max(350, current.durationMs),
+      );
+    }
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        AppSectionHeader(
-          title: sheetTitle,
-          description: isAudioTrack
-              ? 'Use fades to blend cleanly with adjacent audio'
-              : 'Animation markers appear directly on the clip',
-          icon: isAudioTrack
-              ? Icons.graphic_eq_rounded
-              : Icons.animation_rounded,
+        const ClipAnimationLabel('Motion recipes'),
+        const Text(
+          'Movement across the whole clip. Fine-tune it later with keyframes.',
+          style: TextStyle(color: kTextSecondary, fontSize: 12.5, height: 1.35),
         ),
-        const SizedBox(height: 12),
-        if (!isAudioTrack) ...[
-          const AppSectionHeader(
-            title: 'Motion recipes',
-            description: 'Editable motion across the clip',
-            icon: Icons.auto_awesome_outlined,
-          ),
-          const SizedBox(height: 10),
-          MotionPresetGallery(
-            onSelected: (preset) {
-              final live = _clipById(clip.id, ref.read(editorProvider));
-              if (live == null) return;
-              ref
-                  .read(editorProvider.notifier)
-                  .updateClip(clip.id, (current) => preset.apply(current));
-            },
-          ),
-          const SizedBox(height: 20),
-
-          Text(
-            'Animate In',
-            style: TextStyle(color: kTextSecondary, fontSize: 12),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: animationOptions.map((option) {
-              final isSelected = clip.introTransition.type == option.$1;
-              return ChoiceChip(
-                label: Text(option.$2),
-                selected: isSelected,
-                selectedColor: kAccent.withValues(alpha: 0.18),
-                backgroundColor: kSurfaceElevated,
-                side: BorderSide(color: isSelected ? kAccent : kBorder),
-                labelStyle: TextStyle(
-                  color: isSelected ? kAccent : kTextSecondary,
-                  fontSize: 12,
-                ),
-                onSelected: (_) => _updateSelectedClipTransition(
-                  clip: clip,
-                  updateIntro: true,
-                  updateOutro: false,
-                  type: option.$1,
-                  durationMs: option.$1 == TransitionType.none
-                      ? 0
-                      : math.max(350, clip.introTransition.durationMs),
-                ),
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Animate Out',
-            style: TextStyle(color: kTextSecondary, fontSize: 12),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: animationOptions.map((option) {
-              final isSelected = clip.outroTransition.type == option.$1;
-              return ChoiceChip(
-                label: Text(option.$2),
-                selected: isSelected,
-                selectedColor: kAccent.withValues(alpha: 0.18),
-                backgroundColor: kSurfaceElevated,
-                side: BorderSide(color: isSelected ? kAccent : kBorder),
-                labelStyle: TextStyle(
-                  color: isSelected ? kAccent : kTextSecondary,
-                  fontSize: 12,
-                ),
-                onSelected: (_) => _updateSelectedClipTransition(
-                  clip: clip,
-                  updateIntro: false,
-                  updateOutro: true,
-                  type: option.$1,
-                  durationMs: option.$1 == TransitionType.none
-                      ? 0
-                      : math.max(350, clip.outroTransition.durationMs),
-                ),
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Animation Length',
-            style: TextStyle(color: kTextSecondary, fontSize: 12),
-          ),
+        const SizedBox(height: 10),
+        MotionPresetGallery(
+          selected: ClipMotionPreset.appliedTo(clip),
+          onSelected: (preset) {
+            final live = _clipById(clip.id, ref.read(editorProvider));
+            if (live == null) return;
+            ref
+                .read(editorProvider.notifier)
+                .updateClip(clip.id, (current) => preset.apply(current));
+          },
+        ),
+        const SizedBox(height: 22),
+        const ClipAnimationLabel('In'),
+        ClipAnimationStrip(
+          keyPrefix: 'clip_animation_in',
+          selected: clip.introTransition.type,
+          onSelected: (type) => pick(type, intro: true),
+        ),
+        const SizedBox(height: 18),
+        const ClipAnimationLabel('Out'),
+        ClipAnimationStrip(
+          keyPrefix: 'clip_animation_out',
+          selected: clip.outroTransition.type,
+          onSelected: (type) => pick(type, intro: false),
+        ),
+        const SizedBox(height: 18),
+        ClipAnimationLabel(
+          'Length',
+          value: hasInOut ? formatAnimationLength(lengthMs) : null,
+        ),
+        if (!hasInOut)
+          const Text(
+            'Pick an in or out animation to set its length.',
+            style: TextStyle(color: kTextTertiary, fontSize: 12.5),
+          )
+        else
           SliderTheme(
-            data: SliderThemeData(
-              activeTrackColor: kAccent,
-              inactiveTrackColor: kBorder,
-              thumbColor: kAccent,
-              overlayColor: kAccent.withValues(alpha: 0.14),
-            ),
+            data: sliderTheme,
             child: Slider(
-              value:
-                  (clip.introTransition.durationMs == 0
-                          ? clip.outroTransition.durationMs
-                          : clip.introTransition.durationMs)
-                      .toDouble()
-                      .clamp(150, 2000),
+              key: const ValueKey('clip_animation_length'),
+              value: lengthMs.toDouble(),
               min: 150,
               max: 2000,
               divisions: 37,
-              label:
-                  '${(clip.introTransition.durationMs == 0 ? clip.outroTransition.durationMs : clip.introTransition.durationMs)}ms',
+              semanticFormatterCallback: (value) =>
+                  formatAnimationLength(value.round()),
               onChangeStart: (_) =>
                   ref.read(editorProvider.notifier).beginTimelineGestureEdit(),
               onChanged: (value) {
@@ -14626,12 +14638,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                 _updateSelectedClipTransition(
                   clip: clip,
                   updateIntro: clip.introTransition.type != TransitionType.none,
-                  updateOutro: false,
-                  durationMs: rounded,
-                );
-                _updateSelectedClipTransition(
-                  clip: clip,
-                  updateIntro: false,
                   updateOutro: clip.outroTransition.type != TransitionType.none,
                   durationMs: rounded,
                 );
@@ -14640,64 +14646,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                   ref.read(editorProvider.notifier).endTimelineGestureEdit(),
             ),
           ),
-        ] else ...[
-          Text(
-            'Fade In',
-            style: TextStyle(color: kTextSecondary, fontSize: 12),
-          ),
-          SliderTheme(
-            data: SliderThemeData(
-              activeTrackColor: kAccent,
-              inactiveTrackColor: kBorder,
-              thumbColor: kAccent,
-              overlayColor: kAccent.withValues(alpha: 0.14),
-            ),
-            child: Slider(
-              value: clip.audioMix.fadeInMs
-                  .toDouble()
-                  .clamp(0, maximumFadeMs)
-                  .toDouble(),
-              min: 0,
-              max: maximumFadeMs.toDouble(),
-              divisions: fadeDivisions,
-              label: '${clip.audioMix.fadeInMs}ms',
-              onChangeStart: (_) =>
-                  ref.read(editorProvider.notifier).beginTimelineGestureEdit(),
-              onChanged: (value) =>
-                  _updateSelectedClipAudioMix(clip, fadeInMs: value.round()),
-              onChangeEnd: (_) =>
-                  ref.read(editorProvider.notifier).endTimelineGestureEdit(),
-            ),
-          ),
-          Text(
-            'Fade Out',
-            style: TextStyle(color: kTextSecondary, fontSize: 12),
-          ),
-          SliderTheme(
-            data: SliderThemeData(
-              activeTrackColor: kAccent,
-              inactiveTrackColor: kBorder,
-              thumbColor: kAccent,
-              overlayColor: kAccent.withValues(alpha: 0.14),
-            ),
-            child: Slider(
-              value: clip.audioMix.fadeOutMs
-                  .toDouble()
-                  .clamp(0, maximumFadeMs)
-                  .toDouble(),
-              min: 0,
-              max: maximumFadeMs.toDouble(),
-              divisions: fadeDivisions,
-              label: '${clip.audioMix.fadeOutMs}ms',
-              onChangeStart: (_) =>
-                  ref.read(editorProvider.notifier).beginTimelineGestureEdit(),
-              onChanged: (value) =>
-                  _updateSelectedClipAudioMix(clip, fadeOutMs: value.round()),
-              onChangeEnd: (_) =>
-                  ref.read(editorProvider.notifier).endTimelineGestureEdit(),
-            ),
-          ),
-        ],
       ],
     );
   }

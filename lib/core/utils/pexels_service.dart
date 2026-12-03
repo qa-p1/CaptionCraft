@@ -273,9 +273,7 @@ class PexelsService {
 
   void _ensureApiKey() {
     if (_apiKey.isEmpty) {
-      throw StateError(
-        'Add your Pexels API key in Settings → Connected services.',
-      );
+      throw MissingApiKeyError('Pexels');
     }
   }
 

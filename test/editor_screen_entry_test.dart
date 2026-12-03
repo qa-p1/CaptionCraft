@@ -262,7 +262,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('dock_back')), findsOneWidget);
     expect(find.byKey(const ValueKey('dock_tool_graph')), findsOneWidget);
-    expect(find.byKey(const ValueKey('dock_tool_presets')), findsOneWidget);
+    expect(find.byKey(const ValueKey('dock_tool_easing')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('dock_back')));
     await tester.pumpAndSettle();
 

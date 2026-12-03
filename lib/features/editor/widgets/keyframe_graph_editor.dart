@@ -79,6 +79,28 @@ class _KeyframeGraphEditorState extends State<KeyframeGraphEditor> {
         ? widget.initialProperty
         : widget.properties.firstOrNull ?? widget.initialProperty;
     _selectNearestToPlayhead();
+    _fitValuesToKeys();
+  }
+
+  /// Zooms the value axis so this channel's keys fill most of the graph. A
+  /// 1.0 to 1.15 push is a flat line on the full 0.2 to 4 scale range.
+  void _fitValuesToKeys() {
+    _valueZoom = 1;
+    _valueCenter = null;
+    final frames = _propertyFrames;
+    if (frames.isEmpty) return;
+    var low = frames.first.value;
+    var high = low;
+    for (final frame in frames) {
+      low = math.min(low, frame.value);
+      high = math.max(high, frame.value);
+    }
+    final fullSpan = _range.maximum - _range.minimum;
+    if (fullSpan <= 0) return;
+    // Leave headroom for curve overshoot; never zoom past 12x.
+    final wanted = math.max((high - low) * 1.8, fullSpan / 12);
+    _valueZoom = (fullSpan / wanted).clamp(1.0, 12.0).toDouble();
+    _valueCenter = (low + high) / 2;
   }
 
   @override
@@ -341,18 +363,16 @@ class _KeyframeGraphEditorState extends State<KeyframeGraphEditor> {
     setState(() {
       _property = property;
       _selectOnly(null);
-      _valueZoom = 1;
-      _valueCenter = null;
       _selectNearestToPlayhead();
+      _fitValuesToKeys();
     });
   }
 
   void _fitGraph() {
     setState(() {
       _timeZoom = 1;
-      _valueZoom = 1;
       _timeOffsetUs = 0;
-      _valueCenter = null;
+      _fitValuesToKeys();
     });
   }
 
@@ -963,11 +983,13 @@ class _KeyframeGraphEditorState extends State<KeyframeGraphEditor> {
             ),
             const SizedBox(width: 8),
             _GraphButton(
-              tooltip: 'Delete selected keyframe',
+              // The count lives in the selection line below, so this button
+              // keeps one width and the row never overflows.
+              tooltip: _selectedKeyframeIds.length > 1
+                  ? 'Delete ${_selectedKeyframeIds.length} selected keyframes'
+                  : 'Delete selected keyframe',
               icon: Icons.delete_outline_rounded,
-              label: _selectedKeyframeIds.length > 1
-                  ? 'Delete ${_selectedKeyframeIds.length}'
-                  : 'Delete',
+              label: 'Delete',
               compact: true,
               onPressed: selected == null || _channelLocked
                   ? null
@@ -994,6 +1016,7 @@ class _KeyframeGraphEditorState extends State<KeyframeGraphEditor> {
                 ),
                 const SizedBox(width: 7),
                 _GraphButton(
+                  key: const ValueKey('keyframe_graph_select_all'),
                   tooltip: 'Select every keyframe in this channel',
                   icon: Icons.select_all_rounded,
                   label: 'All',
@@ -1038,7 +1061,7 @@ class _KeyframeGraphEditorState extends State<KeyframeGraphEditor> {
                 ),
                 const SizedBox(width: 7),
                 _GraphButton(
-                  tooltip: 'Show the whole clip and value range',
+                  tooltip: 'Show the whole clip and fit its keys',
                   icon: Icons.fit_screen_rounded,
                   label: 'Fit',
                   compact: true,
@@ -1134,24 +1157,23 @@ class _KeyframeGraphEditorState extends State<KeyframeGraphEditor> {
         if (selected == null)
           const Text(
             'Double-tap the graph or use Add to create a keyframe. Drag the empty graph to pan.',
-            style: TextStyle(color: kTextSecondary, fontSize: 11),
+            style: TextStyle(color: kTextSecondary, fontSize: 12.5),
           )
         else ...[
           Row(
             children: [
-              Text(
-                _selectedKeyframeIds.length > 1
-                    ? '${_selectedKeyframeIds.length} keys selected  •  Primary ${_formatTime(selected.time)}'
-                    : '${_formatTime(selected.time)}  •  ${_range.format(selected.value)}',
-                style: const TextStyle(
-                  color: kTextPrimary,
-                  fontWeight: FontWeight.w700,
+              Flexible(
+                child: Text(
+                  _selectedKeyframeIds.length > 1
+                      ? '${_selectedKeyframeIds.length} keys selected  •  ${_formatTime(selected.time)}'
+                      : '${_formatTime(selected.time)}  •  ${_range.format(selected.value)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: kTextPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-              ),
-              const Spacer(),
-              const Text(
-                'Outgoing curve',
-                style: TextStyle(color: kTextSecondary, fontSize: 11),
               ),
             ],
           ),
@@ -1167,6 +1189,13 @@ class _KeyframeGraphEditorState extends State<KeyframeGraphEditor> {
                 ? null
                 : (value) => _changeSelectedValue(value, recordHistory: false),
             onChangeEnd: _channelLocked ? null : (_) => _endEdit(),
+          ),
+          const Padding(
+            padding: EdgeInsets.only(bottom: 6),
+            child: Text(
+              'Easing out of this key',
+              style: TextStyle(color: kTextSecondary, fontSize: 12.5),
+            ),
           ),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -1207,8 +1236,8 @@ class _KeyframeGraphEditorState extends State<KeyframeGraphEditor> {
           ),
           const SizedBox(height: 4),
           const Text(
-            'Drag selected points together to change time and value. Use Box for marquee selection; tangent handles edit the primary key.',
-            style: TextStyle(color: kTextSecondary, fontSize: 11),
+            'Drag keys to change time and value; drag their handles to shape the curve. Box selects several at once.',
+            style: TextStyle(color: kTextSecondary, fontSize: 12.5),
           ),
         ],
       ],
@@ -1327,6 +1356,7 @@ class _GraphButton extends StatelessWidget {
   final bool selected;
 
   const _GraphButton({
+    super.key,
     required this.tooltip,
     required this.icon,
     required this.label,
@@ -1699,7 +1729,12 @@ class _KeyframeGraphPainter extends CustomPainter {
     final painter = TextPainter(
       text: TextSpan(
         text: value,
-        style: const TextStyle(color: kTextSecondary, fontSize: 9),
+        style: const TextStyle(
+          color: kTextSecondary,
+          fontFamily: kFontFamily,
+          fontSize: 10.5,
+          fontFeatures: [FontFeature.tabularFigures()],
+        ),
       ),
       textDirection: TextDirection.ltr,
       maxLines: 1,

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:caption_craft/core/constants/asset_pack_constants.dart';
 import 'package:caption_craft/core/theme/app_theme.dart';
+import 'package:caption_craft/core/utils/api_service_error.dart';
 import 'package:caption_craft/core/utils/asset_pack_service.dart';
 import 'package:caption_craft/core/utils/giphy_service.dart';
 import 'package:caption_craft/core/utils/pexels_service.dart';
@@ -366,11 +367,63 @@ void main() {
       );
     },
   );
+
+  testWidgets('a missing API key offers to add it, then loads', (tester) async {
+    var hasKey = false;
+    var opened = 0;
+    await _pumpSheet(
+      tester,
+      packs: _FakeAssetPackFacade(),
+      giphySearch: (query, kind) async {
+        if (!hasKey) throw MissingApiKeyError('GIPHY');
+        return const <GiphyAssetResult>[];
+      },
+      openConnectedServices: (_) async {
+        opened++;
+        hasKey = true;
+      },
+    );
+
+    expect(find.byKey(const ValueKey('element-library-missing-key')), findsOne);
+    expect(find.text('Connect GIPHY'), findsOne);
+    expect(find.textContaining('Bad state'), findsNothing);
+    expect(find.text('Try again'), findsNothing);
+
+    final addKey = find.byKey(const ValueKey('element-library-add-key-giphy'));
+    await tester.ensureVisible(addKey);
+    await tester.pumpAndSettle();
+    await tester.tap(addKey);
+    await tester.pumpAndSettle();
+    expect(opened, 1);
+    expect(
+      find.byKey(const ValueKey('element-library-missing-key')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('element-library-online-empty')),
+      findsOne,
+    );
+  });
+
+  testWidgets('other errors drop the exception prefix and offer a retry', (
+    tester,
+  ) async {
+    await _pumpSheet(
+      tester,
+      packs: _FakeAssetPackFacade(),
+      giphySearch: (query, kind) async =>
+          throw StateError('GIPHY is unavailable.'),
+    );
+    expect(find.text('GIPHY is unavailable.'), findsOne);
+    expect(find.text('Try again'), findsOne);
+  });
 }
 
 Future<void> _pumpSheet(
   WidgetTester tester, {
   required AssetPackFacade packs,
+  GiphySearchCallback? giphySearch,
+  OpenConnectedServices? openConnectedServices,
   PexelsSearchCallback? pexelsSearch,
   PixabaySearchCallback? pixabaySearch,
   ProviderContainer? container,
@@ -389,7 +442,9 @@ Future<void> _pumpSheet(
     theme: AppTheme.darkTheme,
     home: Scaffold(
       body: ElementLibrarySheet(
-        giphySearch: (query, kind) async => const <GiphyAssetResult>[],
+        giphySearch:
+            giphySearch ?? (query, kind) async => const <GiphyAssetResult>[],
+        openConnectedServices: openConnectedServices,
         pexelsSearch: pexelsSearch ?? (query, filter) async => const [],
         pixabaySearch: pixabaySearch ?? (query, filter) async => const [],
         externalUrlLauncher: (_) async => true,

@@ -154,7 +154,7 @@ void main() {
       await tester.tap(find.byTooltip('Select every keyframe in this channel'));
       await tester.pump();
       await tester.tap(find.byTooltip('Copy selected keyframes'));
-      await tester.tap(find.byTooltip('Delete selected keyframe'));
+      await tester.tap(find.byTooltip('Delete 2 selected keyframes'));
       await tester.pump();
       expect(clip.keyframes, isEmpty);
 
