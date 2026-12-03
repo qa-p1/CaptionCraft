@@ -4,13 +4,13 @@ A local-first video editor for Android, iOS, Windows and Linux. Cut a
 multi-track timeline, create word-timed captions, narrate, score and export.
 Connect your own AI and media services only when you need them.
 
-[Release notes](docs/releases/v0.11.0.md) · [API setup](docs/connected-services.md) ·
+[Release notes](docs/releases/v0.12.0.md) · [API setup](docs/connected-services.md) ·
 [Report a bug](https://github.com/qa-p1/CaptionCraft/issues) · [GPL-3.0-or-later](LICENSE)
 
 ## Release status
 
-**v0.11.0 / build 2007** is a draft for testing. All four platform workflows
-build from the same commit; see the [release notes](docs/releases/v0.11.0.md)
+**v0.12.0 / build 2009** is a draft for testing. See the
+[release notes](docs/releases/v0.12.0.md)
 for the exact runs, what was verified and what still needs real-device QA.
 Build success does not establish store approval.
 
@@ -28,6 +28,8 @@ Android signing-certificate mismatch.
 ## Features
 
 - Multi-track timelines with video, audio, overlays, text, effects, transitions and keyframes.
+- Ripple, roll and slide trims with per-track sync lock, and **auto reframe** that
+  follows a subject into 9:16, 4:5, 1:1 or 16:9.
 - Speed changes, **speed ramps** (Montage, Hero, Bullet, Flash in/out, Glide), reverse, freeze and slip.
 - **Remove pauses**: find silences and jump-cut every track at once, captions included.
 - Automatic or manual captions, per-cue styling, karaoke timing, SRT/VTT import/export
@@ -132,7 +134,7 @@ deploy its owner-scoped Firestore rules. Never commit signing material or API ke
 
 ## Documentation and contributing
 
-- [v0.11.0 release notes](docs/releases/v0.11.0.md) · [v0.10.0](docs/releases/v0.10.0.md)
+- [v0.12.0 release notes](docs/releases/v0.12.0.md) · [v0.11.0](docs/releases/v0.11.0.md) · [v0.10.0](docs/releases/v0.10.0.md)
 - [Connected services and encrypted backups](docs/connected-services.md)
 - [Editor architecture](docs/editor_architecture.md) and [roadmap](docs/editor_core_roadmap.md)
 - [Effects, color and audio](docs/editor_effects_audio_status.md) · [Media runtime](docs/media-runtime.md)
