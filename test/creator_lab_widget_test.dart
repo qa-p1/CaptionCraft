@@ -19,10 +19,9 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await _pumpLab(tester);
 
-    expect(find.text('Creator Lab'), findsOneWidget);
-    expect(find.textContaining('Offline workflow tools'), findsOneWidget);
-    expect(find.text('REVIEW & RECOMMENDED'), findsOneWidget);
-    expect(find.text('RECOMMENDED NOW'), findsOneWidget);
+    expect(find.text('Caption Lab'), findsOneWidget);
+    expect(find.textContaining('captions'), findsWidgets);
+    expect(find.text('Suggested for this track'), findsOneWidget);
     expect(find.text('Smart Line Balance'), findsOneWidget);
     expect(find.text('Reading-Speed Retimer'), findsOneWidget);
     expect(find.text('Estimated Word Timing'), findsOneWidget);

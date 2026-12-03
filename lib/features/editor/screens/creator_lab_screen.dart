@@ -67,15 +67,15 @@ class _CreatorLabScreenState extends ConsumerState<CreatorLabScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Creator Lab'),
+                    const Text('Caption Lab'),
                     Text(
-                      '${subtitleState.entries.length} captions • '
-                      'Offline workflow tools',
+                      '${subtitleState.entries.length} caption'
+                      '${subtitleState.entries.length == 1 ? '' : 's'}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: kTextSecondary,
-                        fontSize: 10.5,
+                        fontSize: 12.5,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -381,22 +381,6 @@ class _CreatorLabScreenState extends ConsumerState<CreatorLabScreen> {
         .where((group) => group.area == area)
         .toList();
     return _GroupedFeatureCatalog(
-      intro: _LabIntro(
-        eyebrow: area == _LabCatalogArea.fix
-            ? 'CAPTION WORKSHOP'
-            : 'CREATE & PUBLISH',
-        title: area == _LabCatalogArea.fix
-            ? 'Focused fixes, grouped by the job'
-            : 'Offline drafts, markers, motion, and rehearsal',
-        description: area == _LabCatalogArea.fix
-            ? 'Open only the section you need. Every action states exactly '
-                  'what it changes.'
-            : 'These tools use deterministic transcript rules. They never '
-                  'upload media or pretend to replace editorial judgment.',
-        icon: area == _LabCatalogArea.fix
-            ? Icons.handyman_rounded
-            : Icons.auto_awesome_rounded,
-      ),
       groups: groups,
       features: catalog,
       captionsAvailable: subtitleState.entries.isNotEmpty,
@@ -510,18 +494,9 @@ class _CreatorLabScreenState extends ConsumerState<CreatorLabScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const _LabIntro(
-                  eyebrow: 'REVIEW & RECOMMENDED',
-                  title: 'Pace Heatmap & Confidence Desk',
-                  description:
-                      'Start with the few actions this project needs, then '
-                      'inspect pace, confidence, and word timing cue by cue.',
-                  icon: Icons.monitor_heart_rounded,
-                ),
-                const SizedBox(height: 18),
                 const _SectionHeading(
-                  title: 'RECOMMENDED NOW',
-                  subtitle: 'Based on the current caption track',
+                  title: 'Suggested for this track',
+                  subtitle: 'Based on what the captions need right now',
                 ),
                 const SizedBox(height: 10),
                 if (subtitleState.entries.isEmpty)
@@ -530,8 +505,8 @@ class _CreatorLabScreenState extends ConsumerState<CreatorLabScreen> {
                   _RecommendationGrid(recommendations: recommendations),
                 const SizedBox(height: 20),
                 const _SectionHeading(
-                  title: 'TRACK HEALTH',
-                  subtitle: 'Live readability and timing signals',
+                  title: 'Track health',
+                  subtitle: 'Reading speed and timing, updated live',
                 ),
                 const SizedBox(height: 10),
                 LayoutBuilder(
@@ -547,7 +522,7 @@ class _CreatorLabScreenState extends ConsumerState<CreatorLabScreen> {
                         _ReviewMetric(
                           width: itemWidth,
                           value: averageCps.toStringAsFixed(1),
-                          label: 'Average CPS',
+                          label: 'Characters per second',
                           color: kInfo,
                         ),
                         _ReviewMetric(
@@ -684,13 +659,15 @@ class _CreatorLabScreenState extends ConsumerState<CreatorLabScreen> {
             children: [
               Icon(Icons.gradient_rounded, size: 17, color: kTextSecondary),
               SizedBox(width: 7),
-              Text(
-                'PACE HEATMAP',
-                style: TextStyle(
-                  color: kTextPrimary,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 0.9,
+              Flexible(
+                child: Text(
+                  'Reading speed per caption',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: kTextPrimary,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ],
@@ -1499,13 +1476,11 @@ class _LabRecommendation {
 }
 
 class _GroupedFeatureCatalog extends StatelessWidget {
-  final Widget intro;
   final List<_LabToolGroup> groups;
   final List<_LabFeature> features;
   final bool captionsAvailable;
 
   const _GroupedFeatureCatalog({
-    required this.intro,
     required this.groups,
     required this.features,
     required this.captionsAvailable,
@@ -1515,12 +1490,7 @@ class _GroupedFeatureCatalog extends StatelessWidget {
   Widget build(BuildContext context) {
     return CustomScrollView(
       slivers: [
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 22, 18, 14),
-            child: intro,
-          ),
-        ),
+        const SliverToBoxAdapter(child: SizedBox(height: 16)),
         if (!captionsAvailable)
           const SliverToBoxAdapter(
             child: Padding(
@@ -1617,7 +1587,7 @@ class _ToolGroupSection extends StatelessWidget {
                   : constraints.maxWidth >= 620
                   ? 2
                   : 1;
-              const spacing = 10.0;
+              const spacing = 8.0;
               final itemWidth =
                   (constraints.maxWidth - spacing * (columns - 1)) / columns;
               return Wrap(
@@ -1627,7 +1597,6 @@ class _ToolGroupSection extends StatelessWidget {
                   for (final feature in features)
                     SizedBox(
                       width: itemWidth,
-                      height: 178,
                       child: _FeatureCard(
                         feature: feature,
                         captionsAvailable: captionsAvailable,
@@ -1657,7 +1626,7 @@ class _RecommendationGrid extends StatelessWidget {
             : constraints.maxWidth >= 620
             ? 2
             : 1;
-        const spacing = 10.0;
+        const spacing = 8.0;
         final itemWidth =
             (constraints.maxWidth - spacing * (columns - 1)) / columns;
         return Wrap(
@@ -1667,7 +1636,6 @@ class _RecommendationGrid extends StatelessWidget {
             for (final recommendation in recommendations)
               SizedBox(
                 width: itemWidth,
-                height: 192,
                 child: _FeatureCard(
                   feature: recommendation.feature,
                   captionsAvailable: true,
@@ -1681,6 +1649,8 @@ class _RecommendationGrid extends StatelessWidget {
   }
 }
 
+/// One tool as a compact, fully tappable row: what it is, what it
+/// changes, and (on Review) why it is suggested.
 class _FeatureCard extends StatelessWidget {
   final _LabFeature feature;
   final bool captionsAvailable;
@@ -1707,135 +1677,98 @@ class _FeatureCard extends StatelessWidget {
         child: Material(
           color: Colors.transparent,
           child: InkWell(
+            key: ValueKey('lab_tool_${feature.id}'),
             onTap: enabled ? feature.onTap : null,
-            borderRadius: BorderRadius.circular(15),
+            borderRadius: BorderRadius.circular(14),
             child: Ink(
-              padding: const EdgeInsets.all(13),
+              padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
               decoration: BoxDecoration(
                 color: kSurfaceHigh,
-                borderRadius: BorderRadius.circular(15),
-                border: Border.all(
-                  color: enabled ? accent.withValues(alpha: 0.2) : kBorder,
-                ),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: kBorder),
               ),
-              child: Column(
+              child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          color: accent.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Icon(feature.icon, color: accent, size: 19),
-                      ),
-                      const Spacer(),
-                      if (feature.destructive)
-                        const Padding(
-                          padding: EdgeInsets.only(right: 7),
-                          child: Icon(
-                            Icons.warning_amber_rounded,
-                            color: kWarning,
-                            size: 16,
-                          ),
-                        ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: enabled
-                              ? accent.withValues(alpha: 0.08)
-                              : kBorder.withValues(alpha: 0.35),
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                        child: Text(
-                          enabled ? feature.effectLabel : 'Needs captions',
-                          style: TextStyle(
-                            color: enabled ? accent : kTextSecondary,
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0.45,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    feature.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kTextPrimary,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -0.2,
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
                     ),
+                    child: Icon(feature.icon, color: accent, size: 20),
                   ),
-                  const SizedBox(height: 5),
+                  const SizedBox(width: 12),
                   Expanded(
-                    child: Text(
-                      feature.description,
-                      maxLines: contextLabel == null ? 3 : 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kTextSecondary,
-                        fontSize: 10.8,
-                        height: 1.35,
-                      ),
-                    ),
-                  ),
-                  if (contextLabel != null) ...[
-                    const SizedBox(height: 4),
-                    Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(
-                          Icons.insights_rounded,
-                          color: kInfo,
-                          size: 13,
-                        ),
-                        const SizedBox(width: 5),
-                        Expanded(
-                          child: Text(
-                            contextLabel!,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: kInfo,
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.w700,
-                            ),
+                        Text(
+                          feature.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: kTextPrimary,
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
+                        const SizedBox(height: 3),
+                        Text(
+                          feature.description,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: kTextSecondary,
+                            fontSize: 12.5,
+                            height: 1.35,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              enabled ? feature.effectLabel : 'Needs captions',
+                              style: TextStyle(
+                                color: enabled ? accent : kTextSecondary,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            if (feature.destructive)
+                              const Text(
+                                'Removes captions',
+                                style: TextStyle(
+                                  color: kWarning,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            if (contextLabel != null)
+                              Text(
+                                contextLabel!,
+                                style: const TextStyle(
+                                  color: kInfo,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                          ],
+                        ),
                       ],
                     ),
-                  ],
-                  const SizedBox(height: 5),
-                  Row(
-                    children: [
-                      Text(
-                        enabled ? 'OPEN' : 'ADD CAPTIONS TO USE',
-                        style: TextStyle(
-                          color: enabled ? accent : kTextSecondary,
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 0.75,
-                        ),
-                      ),
-                      if (enabled) ...[
-                        const SizedBox(width: 4),
-                        Icon(
-                          Icons.arrow_forward_rounded,
-                          color: accent,
-                          size: 14,
-                        ),
-                      ],
-                    ],
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.only(top: 9, left: 4),
+                    child: Icon(
+                      Icons.chevron_right_rounded,
+                      color: kTextTertiary,
+                      size: 20,
+                    ),
                   ),
                 ],
               ),
@@ -1865,15 +1798,14 @@ class _SectionHeading extends StatelessWidget {
                 title,
                 style: const TextStyle(
                   color: kTextPrimary,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 1,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
               const SizedBox(height: 2),
               Text(
                 subtitle,
-                style: const TextStyle(color: kTextSecondary, fontSize: 10.5),
+                style: const TextStyle(color: kTextSecondary, fontSize: 12.5),
               ),
             ],
           ),
@@ -1909,86 +1841,6 @@ class _CaptionRequirementNotice extends StatelessWidget {
                 fontSize: 11.5,
                 height: 1.4,
               ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _LabIntro extends StatelessWidget {
-  final String eyebrow;
-  final String title;
-  final String description;
-  final IconData icon;
-
-  const _LabIntro({
-    required this.eyebrow,
-    required this.title,
-    required this.description,
-    required this.icon,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    const accent = kAccent;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [accent.withValues(alpha: 0.08), kSurface],
-        ),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: accent.withValues(alpha: 0.22)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 46,
-            height: 46,
-            decoration: BoxDecoration(
-              color: accent.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Icon(icon, color: accent),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  eyebrow,
-                  style: TextStyle(
-                    color: accent,
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 1.15,
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  title,
-                  style: const TextStyle(
-                    color: kTextPrimary,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -0.4,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  description,
-                  style: const TextStyle(
-                    color: kTextSecondary,
-                    fontSize: 11.5,
-                    height: 1.45,
-                  ),
-                ),
-              ],
             ),
           ),
         ],

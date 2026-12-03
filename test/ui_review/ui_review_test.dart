@@ -475,6 +475,45 @@ void main() {
     }
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('caption lab', (tester) async {
+    final project = sampleProjects()[3];
+    final container = ProviderContainer(
+      overrides: [currentUserProvider.overrideWithValue(null)],
+    );
+    addTearDown(container.dispose);
+    useViewSize(tester, _phone);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: RepaintBoundary(
+          key: _rootKey,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.darkTheme,
+            home: EditorScreen(project: project),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 650));
+    final lab = find.byKey(const ValueKey('dock_primary_studio'));
+    await tester.ensureVisible(lab);
+    await tester.tap(lab);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await shot(tester, 'lab-review');
+    await tester.drag(find.byType(Scrollable).at(1), const Offset(0, -600));
+    await tester.pump(const Duration(milliseconds: 300));
+    await shot(tester, 'lab-review-2');
+    for (final tab in ['Fix', 'Create']) {
+      await tester.tap(find.text(tab).last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      await shot(tester, 'lab-${tab.toLowerCase()}');
+    }
+    expect(tester.takeException(), isNull);
+  });
 }
 
 final _rootKey = GlobalKey();
