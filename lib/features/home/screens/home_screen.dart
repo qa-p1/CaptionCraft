@@ -15,6 +15,8 @@ import '../../../core/theme/text_styles.dart';
 import '../../../core/utils/ffmpeg_service.dart';
 import '../../../core/utils/firebase_service.dart';
 import '../../../core/utils/api_key_vault.dart';
+import '../../../core/utils/app_preferences.dart';
+import '../../../core/constants/app_mode_constants.dart';
 import '../../settings/screens/api_settings_screen.dart';
 import '../../../core/utils/media_import_service.dart';
 import '../../../core/utils/project_creation_service.dart';
@@ -47,7 +49,16 @@ class HomeScreen extends ConsumerStatefulWidget {
   final List<Project>? initialProjects;
   final String? localOwnerUid;
 
-  const HomeScreen({super.key, this.initialProjects, this.localOwnerUid});
+  /// True when someone on a phone chose to skip sign-in. Windows builds run
+  /// locally because no account service exists there, which is different.
+  final bool isGuest;
+
+  const HomeScreen({
+    super.key,
+    this.initialProjects,
+    this.localOwnerUid,
+    this.isGuest = false,
+  });
 
   @override
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
@@ -66,8 +77,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   _ProjectView _view = _ProjectView.grid;
   int _loadRequestId = 0;
   final Set<String> _busyProjectIds = {};
+  final ScrollController _scrollController = ScrollController();
+  bool _showFloatingCreate = false;
+  List<Project> _guestProjectsToAdopt = const [];
+  bool _isAdoptingGuestProjects = false;
 
-  bool get _isLocalDesktopMode => widget.localOwnerUid != null;
+  bool get _isLocalDesktopMode =>
+      widget.localOwnerUid != null && !widget.isGuest;
+  bool get _isLocalMode => widget.localOwnerUid != null;
 
   String? get _activeOwnerUid =>
       ref.read(currentUserProvider)?.uid ?? widget.localOwnerUid;
@@ -81,6 +98,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         unawaited(showApiSetupPrompt(context, vault));
       }
     });
+    _scrollController.addListener(_handleScroll);
     final initialProjects = widget.initialProjects;
     if (initialProjects != null) {
       _projects = [...initialProjects];
@@ -93,7 +111,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   void dispose() {
     _searchController.dispose();
+    _scrollController.dispose();
     super.dispose();
+  }
+
+  void _handleScroll() {
+    // The large create card is the primary action; the floating button only
+    // appears once that card has scrolled away.
+    final show = _scrollController.hasClients && _scrollController.offset > 190;
+    if (show != _showFloatingCreate) setState(() => _showFloatingCreate = show);
   }
 
   List<Project> get _visibleProjects {
@@ -143,7 +169,61 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final localProjects = await _loadLocalProjects(requestId, ownerUid);
     if (user != null) {
       unawaited(_syncCloudProjects(user.uid, localProjects, requestId));
+      unawaited(_findGuestProjects(requestId));
     }
+  }
+
+  /// Projects created on this phone before signing in stay under the local
+  /// owner. Offer to move them into the account instead of hiding them.
+  Future<void> _findGuestProjects(int requestId) async {
+    if (Platform.isWindows) return;
+    try {
+      final guestProjects = await ProjectLocalStorage.loadProjects(
+        ownerUid: localDesktopOwnerUid,
+      );
+      if (!mounted || requestId != _loadRequestId) return;
+      setState(() => _guestProjectsToAdopt = guestProjects);
+    } catch (_) {
+      // Discovery is best-effort; the account library is already shown.
+    }
+  }
+
+  Future<void> _adoptGuestProjects() async {
+    final uid = ref.read(currentUserProvider)?.uid;
+    if (uid == null || _isAdoptingGuestProjects) return;
+    setState(() => _isAdoptingGuestProjects = true);
+    var moved = 0;
+    try {
+      for (final project in _guestProjectsToAdopt) {
+        final result = await ProjectLocalStorage.transferOwnership(
+          projectId: project.id,
+          fromOwnerUid: localDesktopOwnerUid,
+          toOwnerUid: uid,
+        );
+        if (result != null) {
+          moved++;
+          unawaited(_syncProjectToCloud(uid, result));
+        }
+      }
+    } catch (error) {
+      if (mounted) {
+        SnackBarHelper.showError(context, 'Could not move projects: $error');
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _isAdoptingGuestProjects = false;
+      _guestProjectsToAdopt = const [];
+    });
+    if (moved > 0) {
+      SnackBarHelper.showSuccess(
+        context,
+        moved == 1
+            ? '1 project added to your account.'
+            : '$moved projects added to your account.',
+      );
+    }
+    await _loadData();
   }
 
   Future<List<Project>> _loadLocalProjects(
@@ -447,7 +527,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                   child: Text(
                                     '${index + 1}'.padLeft(2, '0'),
                                     style: TextStyle(
-                                      fontFamily: 'monospace',
+                                      fontFamily: 'Space Mono',
                                       color: kAccentSecondary,
                                       fontSize: 10,
                                       fontWeight: FontWeight.w700,
@@ -1116,6 +1196,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               backgroundColor: kSurfaceHigh,
               edgeOffset: 76,
               child: CustomScrollView(
+                controller: _scrollController,
                 physics: const AlwaysScrollableScrollPhysics(
                   parent: BouncingScrollPhysics(),
                 ),
@@ -1152,12 +1233,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 ),
                               ],
                               const SizedBox(height: 18),
-                              _buildStudioHero(constraints.maxWidth),
+                              _buildCreateSection(constraints.maxWidth),
+                              if (_guestProjectsToAdopt.isNotEmpty) ...[
+                                const SizedBox(height: 12),
+                                _buildAdoptBanner(),
+                              ],
                               if (_loadWarning != null) ...[
                                 const SizedBox(height: 12),
                                 _buildLoadWarning(),
                               ],
-                              const SizedBox(height: 22),
+                              const SizedBox(height: 26),
                               _buildLibraryHeader(),
                               const SizedBox(height: 13),
                             ],
@@ -1188,61 +1273,80 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           },
         ),
       ),
-      floatingActionButton: _projects.isEmpty
-          ? null
-          : FloatingActionButton.extended(
-              onPressed: _isCreatingProject ? null : _importMedia,
-              backgroundColor: kAccent,
-              foregroundColor: kOnAccent,
-              elevation: 2,
-              icon: const Icon(Icons.movie_creation_outlined),
-              label: const Text(
-                'New edit',
-                style: TextStyle(fontWeight: FontWeight.w800),
-              ),
-            ),
+      floatingActionButton: AnimatedScale(
+        scale: _showFloatingCreate ? 1 : 0,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutBack,
+        child: FloatingActionButton(
+          key: const ValueKey('home_floating_new_project'),
+          tooltip: 'New project',
+          onPressed: _isCreatingProject || !_showFloatingCreate
+              ? null
+              : _importMedia,
+          backgroundColor: kAccent,
+          foregroundColor: kOnAccent,
+          child: const Icon(Icons.add_rounded, size: 28),
+        ),
+      ),
     );
   }
 
   Widget _buildTopBar(dynamic user) {
     final displayName = (user?.displayName as String?)?.trim();
-    final resolvedName = _isLocalDesktopMode
+    final resolvedName = _isLocalMode
         ? 'Local creator'
         : displayName?.isNotEmpty == true
         ? displayName!
         : 'Creator';
+    final modeLabel = _isLocalDesktopMode
+        ? (Platform.isWindows
+              ? 'WINDOWS · LOCAL ONLY'
+              : Platform.isAndroid || Platform.isIOS
+              ? 'OFFLINE · THIS DEVICE'
+              : 'DESKTOP · LOCAL ONLY')
+        : widget.isGuest
+        ? 'ON THIS DEVICE'
+        : 'SIGNED IN';
     return Row(
       children: [
         const CaptionCraftLockup(),
         const Spacer(),
         if (MediaQuery.sizeOf(context).width >= 650)
           Padding(
-            padding: const EdgeInsets.only(right: 14),
+            padding: const EdgeInsets.only(right: 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Text(
                   resolvedName,
-                  style: TextStyle(
+                  style: const TextStyle(
                     color: kTextPrimary,
                     fontWeight: FontWeight.w700,
-                    fontSize: 12,
+                    fontSize: 13,
                   ),
                 ),
-                Text(
-                  _isLocalDesktopMode ? 'WINDOWS · LOCAL ONLY' : 'LOCAL STUDIO',
-                  style: AppTextStyles.label,
-                ),
+                Text(modeLabel, style: AppTextStyles.label),
               ],
             ),
           ),
+        IconButton(
+          key: const ValueKey('home_settings_button'),
+          tooltip: 'Connected services',
+          onPressed: _openServices,
+          icon: const Icon(Icons.tune_rounded, color: kTextSecondary),
+        ),
+        const SizedBox(width: 4),
         Tooltip(
           message: _isLocalDesktopMode
               ? 'About local desktop mode'
+              : widget.isGuest
+              ? 'Account options'
               : 'Profile and account',
           child: InkWell(
             onTap: _isLocalDesktopMode
                 ? _showLocalDesktopModeInfo
+                : widget.isGuest
+                ? _showGuestAccountSheet
                 : () => Navigator.push(
                     context,
                     MaterialPageRoute(builder: (_) => const ProfileScreen()),
@@ -1257,18 +1361,131 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 shape: BoxShape.circle,
                 border: Border.all(color: kBorder),
               ),
-              child: Text(
-                resolvedName[0].toUpperCase(),
-                style: TextStyle(
-                  color: kAccentSecondary,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 15,
-                ),
-              ),
+              child: widget.isGuest
+                  ? const Icon(
+                      Icons.person_outline_rounded,
+                      color: kTextSecondary,
+                      size: 20,
+                    )
+                  : Text(
+                      resolvedName[0].toUpperCase(),
+                      style: const TextStyle(
+                        color: kAccentSecondary,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                      ),
+                    ),
             ),
           ),
         ),
       ],
+    );
+  }
+
+  Future<void> _openServices() async {
+    final vault = ApiKeys.active;
+    if (vault == null) {
+      SnackBarHelper.showInfo(
+        context,
+        'Services are still loading. Try again.',
+      );
+      return;
+    }
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => ApiSettingsScreen(vault: vault)),
+    );
+  }
+
+  void _showGuestAccountSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: kSurface,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'You are editing without an account',
+                style: TextStyle(
+                  color: kTextPrimary,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Projects and API keys stay on this device only. Sign in to '
+                'back them up; you can bring the projects you made here into '
+                'your account.',
+                style: TextStyle(
+                  color: kTextSecondary,
+                  fontSize: 13.5,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 20),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  key: const ValueKey('guest_sheet_sign_in'),
+                  onPressed: () {
+                    Navigator.pop(sheetContext);
+                    unawaited(ref.read(guestModeProvider.notifier).set(false));
+                  },
+                  icon: const Icon(Icons.login_rounded, size: 18),
+                  label: const Text('Sign in or create account'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.pop(sheetContext);
+                    unawaited(_openServices());
+                  },
+                  icon: const Icon(Icons.key_rounded, size: 18),
+                  label: const Text('Connected services'),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Center(
+                child: TextButton(
+                  onPressed: () {
+                    Navigator.pop(sheetContext);
+                    showLicensePage(
+                      context: context,
+                      applicationName: 'CaptionCraft',
+                    );
+                  },
+                  child: const Text('Open-source licenses'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAdoptBanner() {
+    final count = _guestProjectsToAdopt.length;
+    return _NoticeBanner(
+      icon: Icons.drive_file_move_outline,
+      color: kInfo,
+      message: count == 1
+          ? '1 project was made on this device before you signed in.'
+          : '$count projects were made on this device before you signed in.',
+      action: TextButton(
+        key: const ValueKey('home_adopt_guest_projects'),
+        onPressed: _isAdoptingGuestProjects ? null : _adoptGuestProjects,
+        child: Text(_isAdoptingGuestProjects ? 'Moving…' : 'Add to account'),
+      ),
     );
   }
 
@@ -1303,150 +1520,37 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
-  Widget _buildStudioHero(double width) {
-    final compact = width < 620;
-    final totalCaptions = _projects.fold<int>(
-      0,
-      (count, project) => count + project.subtitles.length,
+  Widget _buildCreateSection(double width) {
+    final latest = Project.mostRecentlyModified(_projects);
+    final newProject = _NewProjectCard(
+      busy: _isCreatingProject,
+      onTap: _isCreatingProject ? null : _importMedia,
     );
-    final totalMs = _projects.fold<int>(
-      0,
-      (duration, project) => duration + project.durationMs,
+    if (latest == null) return newProject;
+    final resume = _ContinueCard(
+      project: latest,
+      subtitle: latest.isVideoAvailable
+          ? 'Edited ${_relativeDate(latest.lastModifiedAt)}  ·  '
+                '${_formatDuration(latest.durationMs)}'
+          : 'Media offline — open to relink',
+      offline: !latest.isVideoAvailable,
+      onTap: _busyProjectIds.contains(latest.id)
+          ? null
+          : () => _openEditor(latest),
     );
-    final missing = _projects
-        .where((project) => !project.isVideoAvailable)
-        .length;
-    final latestVisibleProject = Project.mostRecentlyModified(_visibleProjects);
-
-    return Container(
-      width: double.infinity,
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: kSurface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: kBorder),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.24),
-            blurRadius: 24,
-            offset: const Offset(0, 12),
-          ),
-        ],
-      ),
-      child: Stack(
-        children: [
-          const Positioned.fill(
-            child: CustomPaint(painter: _StudioGridPainter()),
-          ),
-          Positioned(
-            top: 0,
-            bottom: 0,
-            left: 0,
-            child: Container(width: 3, color: kAccent),
-          ),
-          Padding(
-            padding: EdgeInsets.all(compact ? 20 : 28),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: kAccentSecondary.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(
-                      color: kAccentSecondary.withValues(alpha: 0.28),
-                    ),
-                  ),
-                  child: Text(
-                    'START A PROJECT',
-                    style: TextStyle(
-                      fontFamily: 'monospace',
-                      color: kAccentSecondary,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1.1,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 13),
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: compact ? 330 : 520),
-                  child: Text(
-                    compact
-                        ? 'Make the cut.\nOwn the frame.'
-                        : 'Make the cut. Own the frame.',
-                    style: TextStyle(
-                      color: kTextPrimary,
-                      fontSize: compact ? 29 : 38,
-                      height: 1.05,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -1.35,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 490),
-                  child: Text(
-                    'A focused timeline for fast edits, precise captions, layered sound, and exports that are ready to publish.',
-                    style: TextStyle(
-                      color: kTextSecondary,
-                      fontSize: compact ? 13 : 14,
-                      height: 1.55,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: [
-                    FilledButton.icon(
-                      onPressed: _isCreatingProject ? null : _importMedia,
-                      icon: const Icon(Icons.movie_creation_outlined, size: 18),
-                      label: const Text('Start new edit'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: latestVisibleProject == null
-                          ? null
-                          : () => _openEditor(latestVisibleProject),
-                      icon: const Icon(Icons.history_rounded, size: 18),
-                      label: const Text('Resume latest'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    _MetricPill(
-                      value: '${_projects.length}',
-                      label: 'projects',
-                    ),
-                    _MetricPill(
-                      value: _formatCompactDuration(totalMs),
-                      label: 'footage',
-                    ),
-                    _MetricPill(value: '$totalCaptions', label: 'captions'),
-                    if (missing > 0)
-                      _MetricPill(
-                        value: '$missing',
-                        label: 'offline',
-                        warning: true,
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
+    if (width >= 760) {
+      return IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: newProject),
+            const SizedBox(width: 14),
+            Expanded(child: resume),
+          ],
+        ),
+      );
+    }
+    return Column(children: [newProject, const SizedBox(height: 12), resume]);
   }
 
   Widget _buildLibraryHeader() {
@@ -1469,7 +1573,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ),
                   ),
                   Text(
-                    '${_visibleProjects.length} of ${_projects.length} projects',
+                    _query.trim().isEmpty
+                        ? _countLabel(_projects.length, 'project')
+                        : '${_visibleProjects.length} of '
+                              '${_countLabel(_projects.length, 'project')}',
                     style: AppTextStyles.bodySmall,
                   ),
                 ],
@@ -1599,15 +1706,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   ) {
     final contentWidth = math.min(1320.0, width) - (horizontalPadding * 2);
     final columns = _view == _ProjectView.list
-        ? 1
-        : contentWidth >= 1120
-        ? 4
-        : contentWidth >= 790
-        ? 3
-        : contentWidth >= 520
-        ? 2
-        : 1;
-    final extent = _view == _ProjectView.list ? 126.0 : 252.0;
+        ? (contentWidth >= 900 ? 2 : 1)
+        : _gridColumnsFor(contentWidth);
+    const spacing = 12.0;
+    final columnWidth = (contentWidth - spacing * (columns - 1)) / columns;
+    // Thumbnails keep a true 16:9 frame at every width; the caption block is
+    // a fixed height so names never collide with metadata.
+    final extent = _view == _ProjectView.list
+        ? 92.0
+        : columnWidth * 9 / 16 + _gridInfoHeight;
 
     return SliverPadding(
       padding: EdgeInsets.fromLTRB(horizontalPadding, 0, horizontalPadding, 0),
@@ -1629,8 +1736,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: columns,
-                mainAxisSpacing: 14,
-                crossAxisSpacing: 14,
+                mainAxisSpacing: spacing,
+                crossAxisSpacing: spacing,
                 mainAxisExtent: extent,
               ),
             ),
@@ -1640,22 +1747,29 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
+  static const double _gridInfoHeight = 66;
+
+  static int _gridColumnsFor(double contentWidth) => contentWidth >= 1120
+      ? 5
+      : contentWidth >= 880
+      ? 4
+      : contentWidth >= 600
+      ? 3
+      : 2;
+
+  static String _countLabel(int count, String noun) =>
+      '$count $noun${count == 1 ? '' : 's'}';
+
   SliverPadding _buildLoadingSliver(double width, double horizontalPadding) {
-    final columns = width >= 1120
-        ? 4
-        : width >= 790
-        ? 3
-        : width >= 520
-        ? 2
-        : 1;
+    final columns = _gridColumnsFor(width - horizontalPadding * 2);
     return SliverPadding(
       padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
       sliver: SliverGrid(
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: columns,
-          mainAxisSpacing: 14,
-          crossAxisSpacing: 14,
-          mainAxisExtent: 252,
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+          mainAxisExtent: 170,
         ),
         delegate: SliverChildBuilderDelegate(
           (_, _) => Shimmer.fromColors(
@@ -1682,6 +1796,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final isBusy = _busyProjectIds.contains(project.id);
     final thumbnailBytes = project.thumbnailBytes;
     final hasExport = project.lastExportPath != null;
+    final captionCount = project.subtitles.length;
 
     final thumbnail = Stack(
       fit: StackFit.expand,
@@ -1702,44 +1817,49 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [Colors.transparent, Color(0xA6000000)],
-              stops: [0.48, 1],
+              colors: [Colors.transparent, Color(0x99000000)],
+              stops: [0.55, 1],
             ),
           ),
         ),
         Positioned(
-          left: 10,
-          bottom: 9,
-          child: _TinyBadge(
-            icon: Icons.schedule_rounded,
-            label: _formatDuration(project.durationMs),
-          ),
+          right: 6,
+          bottom: 6,
+          child: _TinyBadge(label: _formatDuration(project.durationMs)),
         ),
         if (isVideoMissing)
           Positioned.fill(
-            child: ColoredBox(
-              color: kBackground.withValues(alpha: 0.84),
-              child: Center(
-                child: OutlinedButton.icon(
-                  onPressed: isBusy
-                      ? null
-                      : () => unawaited(
-                          _handleProjectAction(
-                            project,
-                            needsPrimaryRelink
-                                ? _ProjectAction.relink
-                                : _ProjectAction.openEditor,
-                          ),
+            child: Material(
+              color: kBackground.withValues(alpha: 0.82),
+              child: InkWell(
+                onTap: isBusy
+                    ? null
+                    : () => unawaited(
+                        _handleProjectAction(
+                          project,
+                          needsPrimaryRelink
+                              ? _ProjectAction.relink
+                              : _ProjectAction.openEditor,
                         ),
-                  icon: const Icon(
-                    Icons.link_off_rounded,
-                    color: kWarning,
-                    size: 17,
-                  ),
-                  label: Text(
-                    needsPrimaryRelink ? 'Relink media' : 'Open to relink',
-                    style: const TextStyle(color: kWarning),
-                  ),
+                      ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(
+                      Icons.link_off_rounded,
+                      color: kWarning,
+                      size: 20,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      needsPrimaryRelink ? 'Relink media' : 'Open to relink',
+                      style: const TextStyle(
+                        color: kWarning,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -1748,189 +1868,250 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
 
     final information = Padding(
-      padding: EdgeInsets.all(isList ? 14 : 13),
+      padding: EdgeInsets.fromLTRB(isList ? 14 : 11, 9, 4, 9),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Row(
             children: [
+              if (project.isFavorite)
+                const Padding(
+                  padding: EdgeInsets.only(right: 4),
+                  child: Icon(
+                    Icons.star_rounded,
+                    color: kAccentSecondary,
+                    size: 15,
+                  ),
+                ),
               Expanded(
                 child: Text(
                   project.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
+                  style: const TextStyle(
                     color: kTextPrimary,
                     fontWeight: FontWeight.w700,
-                    fontSize: 13.5,
+                    fontSize: 14,
                     letterSpacing: -0.2,
                   ),
                 ),
               ),
-              if (project.isFavorite)
-                const Padding(
-                  padding: EdgeInsets.only(left: 5),
-                  child: Icon(
-                    Icons.star_rounded,
-                    color: kAccentSecondary,
-                    size: 16,
-                  ),
-                ),
             ],
           ),
-          const SizedBox(height: 6),
-          Text(
-            '${project.timeline.visualMediaClips.length} visual clips  ·  ${project.subtitles.length} captions',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppTextStyles.bodySmall,
-          ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 4),
           Row(
             children: [
-              Container(
-                width: 6,
-                height: 6,
-                decoration: BoxDecoration(
-                  color: isVideoMissing ? kWarning : kSuccess,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
+              Flexible(
                 child: Text(
                   isVideoMissing
-                      ? 'Media offline'
-                      : 'Edited ${_relativeDate(project.lastModifiedAt)}',
+                      ? 'Offline'
+                      : _relativeDate(project.lastModifiedAt, capitalize: true),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: isVideoMissing ? kWarning : kTextSecondary,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 12,
                   ),
                 ),
               ),
-              if (hasExport)
-                const Icon(
-                  Icons.check_circle_outline_rounded,
-                  size: 14,
-                  color: kSuccess,
+              if (captionCount > 0) ...[
+                const Text(
+                  '  ·  ',
+                  style: TextStyle(color: kTextTertiary, fontSize: 12),
                 ),
+                const Icon(
+                  Icons.closed_caption_outlined,
+                  size: 13,
+                  color: kTextSecondary,
+                ),
+                const SizedBox(width: 3),
+                Text(
+                  '$captionCount',
+                  style: const TextStyle(color: kTextSecondary, fontSize: 12),
+                ),
+              ],
+              if (hasExport) ...[
+                const SizedBox(width: 6),
+                const Tooltip(
+                  message: 'Exported',
+                  child: Icon(
+                    Icons.check_circle_rounded,
+                    size: 13,
+                    color: kSuccess,
+                  ),
+                ),
+              ],
             ],
           ),
         ],
       ),
     );
 
+    final menu = PopupMenuButton<_ProjectAction>(
+      key: ValueKey('project_menu_${project.id}'),
+      tooltip: 'Project actions',
+      enabled: !isBusy,
+      icon: const Icon(
+        Icons.more_vert_rounded,
+        color: kTextSecondary,
+        size: 20,
+      ),
+      onSelected: (action) => unawaited(_handleProjectAction(project, action)),
+      itemBuilder: (_) => [
+        PopupMenuItem(
+          value: _ProjectAction.favorite,
+          child: _MenuLabel(
+            icon: project.isFavorite
+                ? Icons.star_outline_rounded
+                : Icons.star_rounded,
+            label: project.isFavorite ? 'Remove favorite' : 'Add to favorites',
+          ),
+        ),
+        const PopupMenuItem(
+          value: _ProjectAction.rename,
+          child: _MenuLabel(icon: Icons.edit_outlined, label: 'Rename'),
+        ),
+        const PopupMenuItem(
+          value: _ProjectAction.duplicate,
+          child: _MenuLabel(icon: Icons.copy_rounded, label: 'Duplicate'),
+        ),
+        if (isVideoMissing)
+          const PopupMenuItem(
+            value: _ProjectAction.relink,
+            child: _MenuLabel(icon: Icons.link_rounded, label: 'Relink media'),
+          ),
+        if (hasExport)
+          const PopupMenuItem(
+            value: _ProjectAction.openExport,
+            child: _MenuLabel(
+              icon: Icons.play_circle_outline_rounded,
+              label: 'Open last export',
+            ),
+          ),
+        const PopupMenuDivider(),
+        const PopupMenuItem(
+          value: _ProjectAction.delete,
+          child: _MenuLabel(
+            icon: Icons.delete_outline_rounded,
+            label: 'Delete',
+            destructive: true,
+          ),
+        ),
+      ],
+    );
+
     return Material(
       color: kSurface,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         side: const BorderSide(color: kBorder),
       ),
       child: InkWell(
         onTap: isBusy ? null : () => _openEditor(project),
-        child: Stack(
-          children: [
-            if (isList)
-              Row(
+        onLongPress: isBusy
+            ? null
+            : () => unawaited(_showProjectActionSheet(project)),
+        child: isList
+            ? Row(
                 children: [
-                  SizedBox(width: 188, child: thumbnail),
+                  AspectRatio(aspectRatio: 16 / 9, child: thumbnail),
                   Expanded(child: information),
+                  menu,
                 ],
               )
-            else
-              Column(
+            : Column(
                 children: [
                   Expanded(child: thumbnail),
-                  SizedBox(height: 92, child: information),
+                  SizedBox(
+                    height: _gridInfoHeight,
+                    child: Row(
+                      children: [
+                        Expanded(child: information),
+                        menu,
+                      ],
+                    ),
+                  ),
                 ],
               ),
-            Positioned(
-              top: 8,
-              right: 8,
-              child: PopupMenuButton<_ProjectAction>(
-                tooltip: 'Project actions',
-                enabled: !isBusy,
-                onSelected: (action) =>
-                    unawaited(_handleProjectAction(project, action)),
-                itemBuilder: (_) => [
-                  PopupMenuItem(
-                    value: _ProjectAction.favorite,
-                    child: _MenuLabel(
-                      icon: project.isFavorite
-                          ? Icons.star_outline_rounded
-                          : Icons.star_rounded,
-                      label: project.isFavorite
-                          ? 'Remove favorite'
-                          : 'Add to favorites',
-                    ),
-                  ),
-                  const PopupMenuItem(
-                    value: _ProjectAction.rename,
-                    child: _MenuLabel(
-                      icon: Icons.edit_outlined,
-                      label: 'Rename',
-                    ),
-                  ),
-                  const PopupMenuItem(
-                    value: _ProjectAction.duplicate,
-                    child: _MenuLabel(
-                      icon: Icons.copy_rounded,
-                      label: 'Duplicate',
-                    ),
-                  ),
-                  if (isVideoMissing)
-                    const PopupMenuItem(
-                      value: _ProjectAction.relink,
-                      child: _MenuLabel(
-                        icon: Icons.link_rounded,
-                        label: 'Relink media',
-                      ),
-                    ),
-                  if (hasExport)
-                    const PopupMenuItem(
-                      value: _ProjectAction.openExport,
-                      child: _MenuLabel(
-                        icon: Icons.play_circle_outline_rounded,
-                        label: 'Open last export',
-                      ),
-                    ),
-                  const PopupMenuDivider(),
-                  const PopupMenuItem(
-                    value: _ProjectAction.delete,
-                    child: _MenuLabel(
-                      icon: Icons.delete_outline_rounded,
-                      label: 'Delete',
-                      destructive: true,
-                    ),
-                  ),
-                ],
-                child: Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: kBackground.withValues(alpha: 0.78),
-                    borderRadius: BorderRadius.circular(9),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.09),
-                    ),
-                  ),
-                  child: const Icon(
-                    Icons.more_vert_rounded,
-                    color: kTextPrimary,
-                    size: 20,
-                  ),
+      ),
+    );
+  }
+
+  /// Long-press on a project opens the same actions as its menu in a sheet
+  /// that is comfortable to reach with one thumb.
+  Future<void> _showProjectActionSheet(Project project) async {
+    final isVideoMissing = !project.isVideoAvailable;
+    final hasExport = project.lastExportPath != null;
+    Widget item(
+      _ProjectAction action,
+      IconData icon,
+      String label, {
+      bool destructive = false,
+    }) {
+      final color = destructive ? kError : kTextPrimary;
+      return ListTile(
+        leading: Icon(icon, color: color),
+        title: Text(label, style: TextStyle(color: color)),
+        onTap: () => Navigator.pop(context, action),
+      );
+    }
+
+    final action = await showModalBottomSheet<_ProjectAction>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: kSurface,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text(
+                project.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: kTextPrimary,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
             ),
+            item(
+              _ProjectAction.favorite,
+              project.isFavorite
+                  ? Icons.star_outline_rounded
+                  : Icons.star_rounded,
+              project.isFavorite ? 'Remove favorite' : 'Add to favorites',
+            ),
+            item(_ProjectAction.rename, Icons.edit_outlined, 'Rename'),
+            item(_ProjectAction.duplicate, Icons.copy_rounded, 'Duplicate'),
+            if (isVideoMissing)
+              item(_ProjectAction.relink, Icons.link_rounded, 'Relink media'),
+            if (hasExport)
+              item(
+                _ProjectAction.openExport,
+                Icons.play_circle_outline_rounded,
+                'Open last export',
+              ),
+            const Divider(height: 1),
+            item(
+              _ProjectAction.delete,
+              Icons.delete_outline_rounded,
+              'Delete',
+              destructive: true,
+            ),
+            const SizedBox(height: 8),
           ],
         ),
       ),
     );
+    if (action != null && mounted) {
+      await _handleProjectAction(project, action);
+    }
   }
 
   Widget _buildEmptyState() {
@@ -2041,124 +2222,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         '${seconds.toString().padLeft(2, '0')}';
   }
 
-  static String _formatCompactDuration(int durationMs) {
-    if (durationMs <= 0) return '0m';
-    final minutes = (durationMs / Duration.millisecondsPerMinute).ceil();
-    if (minutes < 60) return '${minutes}m';
-    final hours = minutes / 60;
-    return '${hours.toStringAsFixed(hours >= 10 ? 0 : 1)}h';
-  }
-
-  static String _relativeDate(DateTime date) {
+  static String _relativeDate(DateTime date, {bool capitalize = false}) {
     final difference = DateTime.now().difference(date);
-    if (difference.inMinutes < 1) return 'just now';
+    if (difference.inMinutes < 1) return capitalize ? 'Just now' : 'just now';
     if (difference.inHours < 1) return '${difference.inMinutes}m ago';
     if (difference.inDays < 1) return '${difference.inHours}h ago';
     if (difference.inDays < 7) return '${difference.inDays}d ago';
     return '${date.day.toString().padLeft(2, '0')}/'
         '${date.month.toString().padLeft(2, '0')}/${date.year}';
-  }
-}
-
-class _StudioGridPainter extends CustomPainter {
-  const _StudioGridPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final gridPaint = Paint()
-      ..color = kBorder.withValues(alpha: 0.42)
-      ..strokeWidth = 1;
-    for (double x = size.width * 0.58; x < size.width; x += 32) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
-    }
-    for (double y = 18; y < size.height; y += 32) {
-      canvas.drawLine(
-        Offset(size.width * 0.58, y),
-        Offset(size.width, y),
-        gridPaint,
-      );
-    }
-
-    final barPaint = Paint()..color = kAccent.withValues(alpha: 0.12);
-    canvas.drawRect(
-      Rect.fromLTWH(size.width * 0.72, 42, size.width * 0.24, 18),
-      barPaint,
-    );
-    canvas.drawRect(
-      Rect.fromLTWH(size.width * 0.64, 76, size.width * 0.20, 18),
-      barPaint,
-    );
-    canvas.drawRect(
-      Rect.fromLTWH(size.width * 0.79, 110, size.width * 0.16, 18),
-      Paint()..color = kAccentSecondary.withValues(alpha: 0.1),
-    );
-
-    final playhead = Paint()
-      ..color = kAccent.withValues(alpha: 0.48)
-      ..strokeWidth = 1.5;
-    canvas.drawLine(
-      Offset(size.width * 0.83, 20),
-      Offset(size.width * 0.83, size.height - 20),
-      playhead,
-    );
-    final markerPath = Path()
-      ..moveTo(size.width * 0.83 - 5, 20)
-      ..lineTo(size.width * 0.83 + 5, 20)
-      ..lineTo(size.width * 0.83, 27)
-      ..close();
-    canvas.drawPath(markerPath, Paint()..color = kAccent);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _MetricPill extends StatelessWidget {
-  final String value;
-  final String label;
-  final bool warning;
-
-  const _MetricPill({
-    required this.value,
-    required this.label,
-    this.warning = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final color = warning ? kWarning : kTextPrimary;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-      decoration: BoxDecoration(
-        color: kBackground.withValues(alpha: 0.64),
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: warning ? kWarning : kBorder),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            value,
-            style: TextStyle(
-              fontFamily: 'monospace',
-              color: color,
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(width: 6),
-          Text(
-            label.toUpperCase(),
-            style: TextStyle(
-              color: kTextSecondary,
-              fontSize: 9,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.7,
-            ),
-          ),
-        ],
-      ),
-    );
   }
 }
 
@@ -2201,35 +2272,222 @@ class _ViewButton extends StatelessWidget {
 }
 
 class _TinyBadge extends StatelessWidget {
-  final IconData icon;
   final String label;
 
-  const _TinyBadge({required this.icon, required this.label});
+  const _TinyBadge({required this.label});
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.68),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+        color: Colors.black.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(5),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, color: Colors.white70, size: 11),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: TextStyle(
-              fontFamily: 'monospace',
-              color: Colors.white,
-              fontSize: 9.5,
-              fontWeight: FontWeight.w600,
+      child: Text(
+        label,
+        style: const TextStyle(
+          fontFamily: kMonoFontFamily,
+          color: Colors.white,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
+/// The primary action on Home: a large, thumb-friendly create target.
+class _NewProjectCard extends StatelessWidget {
+  const _NewProjectCard({required this.busy, required this.onTap});
+
+  final bool busy;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      key: const ValueKey('home_new_project'),
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
+      color: kAccent,
+      child: InkWell(
+        onTap: onTap,
+        child: Ink(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFFFF8A5C), Color(0xFFF2582C)],
             ),
           ),
-        ],
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
+            child: Row(
+              children: [
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(15),
+                  ),
+                  child: busy
+                      ? const Padding(
+                          padding: EdgeInsets.all(15),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.4,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(
+                          Icons.add_rounded,
+                          color: Colors.white,
+                          size: 32,
+                        ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        busy ? 'Building timeline…' : 'New project',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.4,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        busy
+                            ? 'Copying media into your project'
+                            : 'Import videos, photos or GIFs',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.86),
+                          fontSize: 13.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  Icons.arrow_forward_rounded,
+                  color: Colors.white.withValues(alpha: 0.9),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Jumps straight back into the most recently edited project.
+class _ContinueCard extends StatelessWidget {
+  const _ContinueCard({
+    required this.project,
+    required this.subtitle,
+    required this.offline,
+    required this.onTap,
+  });
+
+  final Project project;
+  final String subtitle;
+  final bool offline;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final bytes = project.thumbnailBytes;
+    return Material(
+      key: const ValueKey('home_continue_editing'),
+      color: kSurface,
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: kBorder),
+          ),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: SizedBox(
+                  width: 112,
+                  height: 63,
+                  child: bytes != null
+                      ? Image.memory(bytes, fit: BoxFit.cover)
+                      : const ColoredBox(
+                          color: kSurfaceElevated,
+                          child: _ThumbnailPlaceholder(compact: true),
+                        ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'CONTINUE EDITING',
+                      style: TextStyle(
+                        fontFamily: kMonoFontFamily,
+                        color: kAccent,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      project.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: kTextPrimary,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: offline ? kWarning : kTextSecondary,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                width: 40,
+                height: 40,
+                decoration: const BoxDecoration(
+                  color: kSurfaceHigh,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.play_arrow_rounded,
+                  color: kTextPrimary,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -2260,16 +2518,21 @@ class _MenuLabel extends StatelessWidget {
 }
 
 class _ThumbnailPlaceholder extends StatelessWidget {
-  const _ThumbnailPlaceholder();
+  const _ThumbnailPlaceholder({this.compact = false});
+
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     return CustomPaint(
       painter: const _PlaceholderPainter(),
-      child: const Center(
+      child: Center(
         child: Opacity(
-          opacity: 0.68,
-          child: CaptionCraftMark(size: 42, radius: 11),
+          opacity: 0.5,
+          child: CaptionCraftMark(
+            size: compact ? 24 : 32,
+            radius: compact ? 7 : 9,
+          ),
         ),
       ),
     );

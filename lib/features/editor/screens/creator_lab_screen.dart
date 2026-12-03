@@ -975,7 +975,7 @@ class _CreatorLabScreenState extends ConsumerState<CreatorLabScreen> {
             autofocus: true,
             minLines: 5,
             maxLines: 10,
-            style: const TextStyle(fontFamily: 'monospace'),
+            style: const TextStyle(fontFamily: 'Space Mono'),
             decoration: const InputDecoration(
               labelText: 'One correction per line',
               helperText: 'Use: incorrect = Correct spelling',

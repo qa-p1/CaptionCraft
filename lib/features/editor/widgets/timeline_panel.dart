@@ -5204,7 +5204,7 @@ class _TimelineClipBlock extends StatelessWidget {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
-                                      fontFamily: 'monospace',
+                                      fontFamily: 'Space Mono',
                                       color: kTextSecondary,
                                       fontSize: 8,
                                       height: 1,
@@ -6044,7 +6044,7 @@ class _RulerPainter extends CustomPainter {
     final textStyle = TextStyle(
       color: kTextSecondary,
       fontSize: 10,
-      fontFamily: 'SpaceMono',
+      fontFamily: 'Space Mono',
     );
 
     final sampleLabel = showTimecode ? '00:00:00' : '0000';

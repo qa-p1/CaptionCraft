@@ -223,7 +223,7 @@ class _ExportDialogState extends State<ExportDialog> {
                 Text(
                   'MP4  /  H.264  /  AAC',
                   style: TextStyle(
-                    fontFamily: 'monospace',
+                    fontFamily: 'Space Mono',
                     color: kAccentSecondary,
                     fontSize: 9.5,
                     fontWeight: FontWeight.w700,
@@ -309,7 +309,7 @@ class _ExportDialogState extends State<ExportDialog> {
               '${_settings.resolutionLabel}  ·  '
               '${_settings.frameRateLabel}  ·  ${_settings.qualityLabel}',
               style: const TextStyle(
-                fontFamily: 'monospace',
+                fontFamily: 'Space Mono',
                 color: kTextPrimary,
                 fontSize: 10.5,
                 fontWeight: FontWeight.w600,
@@ -475,7 +475,7 @@ class _SectionHeading extends StatelessWidget {
           child: Text(
             index,
             style: const TextStyle(
-              fontFamily: 'monospace',
+              fontFamily: 'Space Mono',
               color: kAccent,
               fontSize: 9,
               fontWeight: FontWeight.w800,

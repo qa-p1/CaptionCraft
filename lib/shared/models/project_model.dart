@@ -618,6 +618,52 @@ class ProjectLocalStorage {
     }
   }
 
+  /// Explicitly moves an on-device project from [fromOwnerUid] to
+  /// [toOwnerUid], for example when someone who started without an account
+  /// signs in and chooses to keep their work. Ordinary saves deliberately
+  /// refuse to merge different owners, so this is the only ownership path.
+  static Future<Project?> transferOwnership({
+    required String projectId,
+    required String fromOwnerUid,
+    required String toOwnerUid,
+  }) async {
+    final safeId = _safeFileId(projectId);
+    final previousSave = _saveQueues[safeId] ?? Future<void>.value();
+    Project? transferred;
+    final transfer = () async {
+      try {
+        await previousSave;
+      } catch (_) {}
+      final dir = await _projectsDir;
+      final file = File(p.join(dir, '$safeId.json'));
+      final current = await _readLatestProject(file.path);
+      if (current == null || current.ownerUid != fromOwnerUid) return;
+      final moved = current.copyWith(ownerUid: toOwnerUid);
+      final temporaryFile = File('${file.path}.tmp');
+      await temporaryFile.writeAsString(
+        jsonEncode(moved.toJson()),
+        flush: true,
+      );
+      final backupFile = File('${file.path}.bak');
+      if (await backupFile.exists()) await backupFile.delete();
+      if (await file.exists()) {
+        await file.copy(backupFile.path);
+        await file.delete();
+      }
+      await temporaryFile.rename(file.path);
+      // The backup still names the previous owner; it has served its purpose.
+      if (await backupFile.exists()) await backupFile.delete();
+      transferred = moved;
+    }();
+    _saveQueues[safeId] = transfer;
+    try {
+      await transfer;
+    } finally {
+      if (identical(_saveQueues[safeId], transfer)) _saveQueues.remove(safeId);
+    }
+    return transferred;
+  }
+
   /// Load all projects from local JSON.
   static Future<List<Project>> loadProjects({
     String? ownerUid,

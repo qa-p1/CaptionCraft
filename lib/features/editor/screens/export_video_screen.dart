@@ -497,7 +497,7 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
                               Text(
                                 '${(progress * 100).round()}',
                                 style: const TextStyle(
-                                  fontFamily: 'monospace',
+                                  fontFamily: 'Space Mono',
                                   color: kTextPrimary,
                                   fontSize: 31,
                                   fontWeight: FontWeight.w800,
@@ -564,7 +564,7 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
                               '${widget.settings.frameRateLabel}  ·  '
                               '${widget.settings.qualityLabel}',
                               style: const TextStyle(
-                                fontFamily: 'monospace',
+                                fontFamily: 'Space Mono',
                                 color: kTextPrimary,
                                 fontSize: 10,
                                 fontWeight: FontWeight.w600,
@@ -739,7 +739,7 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
           const Text(
             'COMPLETE',
             style: TextStyle(
-              fontFamily: 'monospace',
+              fontFamily: 'Space Mono',
               color: kSuccess,
               fontSize: 9,
               fontWeight: FontWeight.w800,
@@ -896,7 +896,7 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
           Text(
             SubtitleEntry.formatDisplayTime(position),
             style: const TextStyle(
-              fontFamily: 'monospace',
+              fontFamily: 'Space Mono',
               color: kTextSecondary,
               fontSize: 9.5,
             ),
@@ -914,7 +914,7 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
           Text(
             SubtitleEntry.formatDisplayTime(duration),
             style: const TextStyle(
-              fontFamily: 'monospace',
+              fontFamily: 'Space Mono',
               color: kTextSecondary,
               fontSize: 9.5,
             ),
@@ -1276,7 +1276,7 @@ class _DetailBadge extends StatelessWidget {
           Text(
             label,
             style: const TextStyle(
-              fontFamily: 'monospace',
+              fontFamily: 'Space Mono',
               color: kTextPrimary,
               fontSize: 9,
               fontWeight: FontWeight.w600,

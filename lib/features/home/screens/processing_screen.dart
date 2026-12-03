@@ -219,7 +219,7 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
               Text(
                 '${(progress * 100).round().clamp(0, 100)}%',
                 style: TextStyle(
-                  fontFamily: 'monospace',
+                  fontFamily: 'Space Mono',
                   color: isError ? kError : kAccentSecondary,
                   fontSize: 17,
                   fontWeight: FontWeight.w800,
@@ -257,6 +257,12 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
           const SizedBox(height: 10),
           AnimatedSwitcher(
             duration: const Duration(milliseconds: 220),
+            // The default switcher centers its children, which visibly
+            // indents a status line inside this left-aligned column.
+            layoutBuilder: (current, previous) => Stack(
+              alignment: AlignmentDirectional.centerStart,
+              children: [...previous, ?current],
+            ),
             child: Text(
               _currentProgress.message,
               key: ValueKey(_currentProgress.message),
@@ -291,7 +297,7 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
                   'Segment ${_currentProgress.currentChunk! + 1} of '
                   '${_currentProgress.totalChunks ?? '—'}',
                   style: const TextStyle(
-                    fontFamily: 'monospace',
+                    fontFamily: 'Space Mono',
                     color: kTextSecondary,
                     fontSize: 11,
                   ),

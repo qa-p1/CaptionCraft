@@ -5818,7 +5818,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                   '${_formatEditorDuration(Duration(milliseconds: trimRange.end.round()))}',
                   style: const TextStyle(
                     color: kTextSecondary,
-                    fontFamily: 'monospace',
+                    fontFamily: 'Space Mono',
                     fontSize: 11,
                   ),
                 ),
@@ -7891,7 +7891,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
         Text(
           value,
           style: TextStyle(
-            fontFamily: 'monospace',
+            fontFamily: 'Space Mono',
             color: kTextSecondary,
             fontSize: 11,
           ),
@@ -7917,7 +7917,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
               color: kTextPrimary,
               fontSize: 11,
               fontWeight: FontWeight.w600,
-              fontFamily: 'monospace',
+              fontFamily: 'Space Mono',
             ),
           ),
         ],

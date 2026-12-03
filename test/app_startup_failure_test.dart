@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:caption_craft/app.dart';
+import 'package:caption_craft/features/home/screens/home_screen.dart';
 import 'package:caption_craft/shared/models/project_model.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -36,8 +37,23 @@ void main() {
       ),
     );
 
-    expect(find.text('CaptionCraft could not start securely'), findsOneWidget);
-    expect(find.textContaining('Close and reopen the app'), findsOneWidget);
+    expect(find.text('Account services are unavailable'), findsOneWidget);
+    expect(find.textContaining('keep editing on this device'), findsOneWidget);
+
+    // Local editing never depends on account services: the person can
+    // continue into the on-device library instead of being stuck.
+    await tester.tap(find.byKey(const ValueKey('startup_continue_offline')));
+    for (var attempt = 0; attempt < 40; attempt++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      if (find.text('Your first frame starts here').evaluate().isNotEmpty) {
+        break;
+      }
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+    }
+    expect(find.byType(HomeScreen), findsOneWidget);
+    expect(find.byKey(const ValueKey('home_new_project')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -62,7 +78,8 @@ void main() {
     }
 
     expect(find.text('Local creator'), findsOneWidget);
-    expect(find.text('WINDOWS · LOCAL ONLY'), findsOneWidget);
+    expect(find.textContaining('LOCAL ONLY'), findsOneWidget);
+    expect(find.byKey(const ValueKey('home_settings_button')), findsOneWidget);
 
     await tester.tap(find.byTooltip('About local desktop mode'));
     await tester.pump(const Duration(milliseconds: 300));

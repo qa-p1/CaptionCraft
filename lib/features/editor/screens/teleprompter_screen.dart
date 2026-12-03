@@ -318,7 +318,7 @@ class _TeleprompterScreenState extends State<TeleprompterScreen>
             _formatTime(_position),
             style: const TextStyle(
               color: kAccentSecondary,
-              fontFamily: 'monospace',
+              fontFamily: 'Space Mono',
               fontSize: 12,
               fontWeight: FontWeight.w800,
             ),

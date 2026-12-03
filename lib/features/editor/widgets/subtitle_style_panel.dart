@@ -266,7 +266,7 @@ class SubtitleStylePanel extends ConsumerWidget {
             Text(
               '${style.fontSize.round()}px',
               style: TextStyle(
-                fontFamily: 'monospace',
+                fontFamily: 'Space Mono',
                 color: kTextSecondary,
                 fontSize: 12,
               ),
@@ -297,7 +297,7 @@ class SubtitleStylePanel extends ConsumerWidget {
               child: Text(
                 '${(style.maxWidthFactor * 100).round()}%',
                 style: TextStyle(
-                  fontFamily: 'monospace',
+                  fontFamily: 'Space Mono',
                   color: kTextSecondary,
                   fontSize: 12,
                 ),
@@ -402,7 +402,7 @@ class SubtitleStylePanel extends ConsumerWidget {
               child: Text(
                 style.verticalOffset.toStringAsFixed(0),
                 style: TextStyle(
-                  fontFamily: 'monospace',
+                  fontFamily: 'Space Mono',
                   color: kTextSecondary,
                   fontSize: 12,
                 ),

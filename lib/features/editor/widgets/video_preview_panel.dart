@@ -6464,7 +6464,7 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
                                               '${SubtitleEntry.formatDisplayTime(playbackState.position)} / '
                                               '${SubtitleEntry.formatDisplayTime(playbackState.duration)}',
                                               style: TextStyle(
-                                                fontFamily: 'SpaceMono',
+                                                fontFamily: 'Space Mono',
                                                 color: kTextSecondary,
                                                 fontSize: compactControls
                                                     ? 10
@@ -6526,13 +6526,13 @@ class _PreviewDiagnosticsOverlay extends StatelessWidget {
   Widget build(BuildContext context) {
     const labelStyle = TextStyle(
       color: Colors.white70,
-      fontFamily: 'SpaceMono',
+      fontFamily: 'Space Mono',
       fontSize: 9,
       height: 1.35,
     );
     const valueStyle = TextStyle(
       color: Colors.white,
-      fontFamily: 'SpaceMono',
+      fontFamily: 'Space Mono',
       fontSize: 9,
       height: 1.35,
       fontWeight: FontWeight.w700,
@@ -6571,7 +6571,7 @@ class _PreviewDiagnosticsOverlay extends StatelessWidget {
                     'PREVIEW DIAGNOSTICS',
                     style: TextStyle(
                       color: kAccent,
-                      fontFamily: 'SpaceMono',
+                      fontFamily: 'Space Mono',
                       fontSize: 9,
                       fontWeight: FontWeight.w800,
                     ),

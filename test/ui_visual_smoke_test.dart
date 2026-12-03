@@ -83,7 +83,8 @@ void main() {
 
     expect(find.text('The timeline\nis yours.'), findsOneWidget);
     expect(find.text('Welcome back to the cut.'), findsOneWidget);
-    expect(find.text('Enter studio'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Sign in'), findsOneWidget);
+    expect(find.text('Use without an account'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -91,7 +92,8 @@ void main() {
     await pumpLogin(tester, size: const Size(390, 844));
 
     expect(find.text('Welcome back to the cut.'), findsOneWidget);
-    expect(find.text('Enter studio'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Sign in'), findsOneWidget);
+    expect(find.text('Use without an account'), findsOneWidget);
     expect(find.byType(TextFormField), findsNWidgets(2));
     expect(tester.takeException(), isNull);
   });
@@ -126,9 +128,10 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 500));
 
-    expect(find.text('Make the cut. Own the frame.'), findsOneWidget);
+    expect(find.text('New project'), findsOneWidget);
+    expect(find.text('CONTINUE EDITING'), findsOneWidget);
     expect(find.text('Projects'), findsOneWidget);
-    expect(find.text('Summer launch'), findsOneWidget);
+    expect(find.text('Summer launch'), findsWidgets);
     expect(find.text('City stories'), findsOneWidget);
     expect(tester.takeException(), isNull);
 

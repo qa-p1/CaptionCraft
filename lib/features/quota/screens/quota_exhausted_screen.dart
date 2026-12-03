@@ -124,7 +124,7 @@ class QuotaExhaustedScreen extends ConsumerWidget {
                                           child: Text(
                                             '${quota.runsUsed.clamp(0, quota.maxRuns)} / ${quota.maxRuns}',
                                             style: const TextStyle(
-                                              fontFamily: 'monospace',
+                                              fontFamily: 'Space Mono',
                                               color: kWarning,
                                               fontSize: 12,
                                               fontWeight: FontWeight.w800,

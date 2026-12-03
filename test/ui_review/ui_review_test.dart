@@ -1,0 +1,377 @@
+// Visual review harness.
+//
+// Renders every primary screen and editor tool surface with the bundled
+// fonts so designers and reviewers can inspect real layouts instead of the
+// Ahem placeholder glyphs that golden tests use.
+//
+// Run with:
+//   flutter test test/ui_review --dart-define=CAPTURE_UI=true
+// Images are written to build/ui-review/<scene>.png. Without CAPTURE_UI the
+// tests still pump every scene and fail on layout exceptions, which keeps the
+// harness from rotting.
+import 'dart:async';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:caption_craft/app.dart';
+import 'package:caption_craft/core/theme/app_theme.dart';
+import 'package:caption_craft/features/profile/screens/profile_screen.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:caption_craft/core/utils/api_key_vault.dart';
+import 'package:caption_craft/features/auth/providers/auth_provider.dart';
+import 'package:caption_craft/features/auth/screens/login_screen.dart';
+import 'package:caption_craft/features/editor/models/subtitle_entry.dart';
+import 'package:caption_craft/features/editor/models/timeline_models.dart';
+import 'package:caption_craft/features/editor/providers/editor_provider.dart';
+import 'package:caption_craft/features/editor/screens/editor_screen.dart';
+import 'package:caption_craft/features/home/screens/home_screen.dart';
+import 'package:caption_craft/features/home/screens/processing_screen.dart';
+import 'package:caption_craft/features/settings/screens/api_settings_screen.dart';
+import 'package:caption_craft/shared/models/processing_state.dart';
+import 'package:caption_craft/shared/models/project_model.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../api_key_vault_test.dart' show MemoryVaultStorage;
+
+const _capture = bool.fromEnvironment('CAPTURE_UI');
+const _phone = Size(390, 844);
+
+void main() {
+  setUpAll(() async {
+    if (!_capture) return;
+    for (final font in {
+      'Inter': 'assets/fonts/Inter-Variable.ttf',
+      'Ahem': 'assets/fonts/Inter-Variable.ttf',
+      'Roboto': 'assets/fonts/Roboto-Variable.ttf',
+      'Space Mono': 'assets/fonts/SpaceMono-Regular.ttf',
+      'SpaceMono': 'assets/fonts/SpaceMono-Regular.ttf',
+      'Poppins': 'assets/fonts/Poppins-Regular.ttf',
+      'Montserrat': 'assets/fonts/Montserrat-Variable.ttf',
+      'MaterialIcons': 'fonts/MaterialIcons-Regular.otf',
+    }.entries) {
+      final loader = FontLoader(font.key)..addFont(rootBundle.load(font.value));
+      await loader.load();
+    }
+  });
+
+  Future<void> pumpScreen(
+    WidgetTester tester,
+    Widget home, {
+    Size size = _phone,
+    List<Override> overrides = const [],
+  }) async {
+    useViewSize(tester, size);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [currentUserProvider.overrideWithValue(null), ...overrides],
+        child: RepaintBoundary(
+          key: _rootKey,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.darkTheme,
+            home: KeyedSubtree(key: UniqueKey(), child: home),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+  }
+
+  testWidgets('login', (tester) async {
+    await pumpScreen(tester, const LoginScreen());
+    await shot(tester, 'login-phone');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -700));
+    await tester.pump(const Duration(milliseconds: 300));
+    await shot(tester, 'login-phone-scrolled');
+    await pumpScreen(tester, const LoginScreen(), size: const Size(1280, 800));
+    await shot(tester, 'login-desktop');
+  });
+
+  testWidgets('home', (tester) async {
+    await pumpScreen(tester, HomeScreen(initialProjects: sampleProjects()));
+    await shot(tester, 'home-phone');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -700));
+    await tester.pump(const Duration(milliseconds: 300));
+    await shot(tester, 'home-phone-scrolled');
+    await pumpScreen(tester, const HomeScreen(initialProjects: []));
+    await shot(tester, 'home-phone-empty');
+    await pumpScreen(
+      tester,
+      HomeScreen(initialProjects: sampleProjects()),
+      size: const Size(1280, 800),
+    );
+    await shot(tester, 'home-desktop');
+  });
+
+  testWidgets('profile', (tester) async {
+    await pumpScreen(
+      tester,
+      const ProfileScreen(),
+      overrides: [currentUserProvider.overrideWithValue(_FakeUser())],
+    );
+    await shot(tester, 'profile-phone');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -700));
+    await tester.pump(const Duration(milliseconds: 300));
+    await shot(tester, 'profile-phone-scrolled');
+  });
+
+  testWidgets('guest home and offline startup', (tester) async {
+    await pumpScreen(
+      tester,
+      HomeScreen(
+        initialProjects: sampleProjects().take(2).toList(),
+        localOwnerUid: 'local',
+        isGuest: true,
+      ),
+    );
+    await shot(tester, 'home-guest-phone');
+    useViewSize(tester, _phone);
+    await tester.pumpWidget(
+      ProviderScope(
+        key: UniqueKey(),
+        child: const RepaintBoundary(
+          key: _rootKey2,
+          child: CaptionCraftApp(
+            launchMode: CaptionCraftLaunchMode.startupFailure,
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await shot(tester, 'startup-failure-phone', key: _rootKey2);
+  });
+
+  testWidgets('connected services', (tester) async {
+    final vault = ApiKeyVault(
+      uid: 'local',
+      cloud: false,
+      storage: MemoryVaultStorage(),
+    );
+    await vault.initialize();
+    await pumpScreen(tester, ApiSettingsScreen(vault: vault));
+    await tester.pumpAndSettle();
+    await shot(tester, 'services-phone');
+  });
+
+  testWidgets('processing', (tester) async {
+    final progress = StreamController<ProcessingProgress>();
+    addTearDown(progress.close);
+    await pumpScreen(
+      tester,
+      ProcessingScreen(progressStream: progress.stream, onCancel: () {}),
+    );
+    progress.add(
+      const ProcessingProgress(
+        stage: ProcessingStage.transcribing,
+        progress: 0.58,
+        message: 'Recognizing speech…',
+        currentChunk: 2,
+        totalChunks: 5,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await shot(tester, 'processing-phone');
+  });
+
+  testWidgets('editor surfaces', (tester) async {
+    final project = sampleProjects().first;
+    final container = ProviderContainer(
+      overrides: [currentUserProvider.overrideWithValue(null)],
+    );
+    addTearDown(container.dispose);
+    useViewSize(tester, _phone);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: RepaintBoundary(
+          key: _rootKey,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.darkTheme,
+            home: EditorScreen(project: project),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 650));
+    await shot(tester, 'editor-empty-selection');
+
+    Future<void> openCategory(String key, String name) async {
+      final finder = find.byKey(ValueKey(key));
+      if (finder.evaluate().isEmpty) return;
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pump(const Duration(milliseconds: 400));
+      await shot(tester, name);
+      final back = find.byKey(const ValueKey('dock_back'));
+      if (back.evaluate().isNotEmpty) {
+        await tester.tap(back.first);
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+    }
+
+    await openCategory('dock_primary_visual', 'editor-root-visual');
+    await openCategory('dock_primary_timeline', 'editor-root-timeline');
+
+    container.read(editorProvider.notifier)
+      ..selectTrack('video_0')
+      ..selectClip('clip_0');
+    await tester.pump(const Duration(milliseconds: 300));
+    await shot(tester, 'editor-clip-selected');
+    for (final category in [
+      'timing',
+      'transform',
+      'visual',
+      'audio',
+      'keyframe',
+      'arrange',
+    ]) {
+      await openCategory('dock_primary_$category', 'editor-clip-$category');
+    }
+    expect(tester.takeException(), isNull);
+  });
+}
+
+final _rootKey = GlobalKey();
+
+/// Sets real view metrics so MediaQuery reports the phone size; a surface
+/// size alone leaves MediaQuery at the default 800x600 test window.
+void useViewSize(WidgetTester tester, Size size) {
+  tester.view.devicePixelRatio = 3;
+  tester.view.physicalSize = size * 3;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
+
+const _rootKey2 = GlobalObjectKey('root2');
+
+Future<void> shot(WidgetTester tester, String name, {GlobalKey? key}) async {
+  final error = tester.takeException();
+  if (error != null) {
+    fail(
+      'layout error in $name: '
+      '${error is FlutterError ? error.toStringDeep() : error}',
+    );
+  }
+  if (!_capture) return;
+  final boundary =
+      (key ?? _rootKey).currentContext!.findRenderObject()!
+          as RenderRepaintBoundary;
+  await tester.runAsync(() async {
+    final image = await boundary.toImage(pixelRatio: 1.5);
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    await Directory('build/ui-review').create(recursive: true);
+    await File(
+      'build/ui-review/$name.png',
+    ).writeAsBytes(bytes!.buffer.asUint8List());
+    image.dispose();
+  });
+}
+
+List<Project> sampleProjects() {
+  final now = DateTime.now();
+  const names = [
+    'Summer launch',
+    'City stories',
+    'Product reel',
+    'Late night cut',
+    'Travel diary',
+  ];
+  return List.generate(names.length, (index) {
+    final duration = Duration(seconds: 42 + index * 37);
+    final videoAsset = EditorAssetReference(
+      id: 'asset_$index',
+      type: EditorAssetType.video,
+      label: 'Source ${index + 1}',
+      sourcePath: 'sample_$index.mp4',
+      metadata: {
+        'durationMs': duration.inMilliseconds,
+        'width': 1920,
+        'height': 1080,
+        'hasAudio': true,
+        'frameRate': 30,
+      },
+    );
+    final subtitles = List.generate(
+      3 + index,
+      (caption) => SubtitleEntry(
+        id: 'subtitle_${index}_$caption',
+        startTime: Duration(seconds: caption * 3),
+        endTime: Duration(seconds: caption * 3 + 2),
+        text: const [
+          'Welcome back to the channel',
+          'Today we are trying something new',
+          'Let me show you how it works',
+          'This part is my favourite',
+          'Stay until the end',
+          'See you in the next one',
+          'Thanks for watching',
+        ][caption % 7],
+      ),
+    );
+    final timeline = EditorTimeline(
+      assets: [videoAsset],
+      tracks: [
+        TimelineTrack(
+          id: 'video_$index',
+          name: 'Video 1',
+          type: TimelineTrackType.video,
+          section: TimelineTrackSection.baseVideo,
+          clips: [
+            TimelineClip(
+              id: 'clip_$index',
+              trackId: 'video_$index',
+              type: TimelineTrackType.video,
+              label: 'Source ${index + 1}',
+              assetId: videoAsset.id,
+              startTime: Duration.zero,
+              endTime: duration,
+            ),
+          ],
+        ),
+      ],
+    );
+    final project = Project(
+      id: 'project_$index',
+      name: names[index],
+      videoPath: 'sample_$index.mp4',
+      durationMs: duration.inMilliseconds,
+      subtitles: subtitles,
+      timeline: timeline,
+      isFavorite: index == 0 || index == 3,
+      lastExportPath: index == 1 ? 'last_export.mp4' : null,
+      createdAt: now.subtract(Duration(days: index + 1)),
+      lastModifiedAt: now.subtract(Duration(hours: index * 9 + 1)),
+    );
+    project.cacheVideoAvailability(index != 4);
+    return project;
+  });
+}
+
+class _FakeUser implements User {
+  @override
+  String get uid => 'user-1';
+  @override
+  String? get displayName => 'Aadi Sharma';
+  @override
+  String? get email => 'creator@example.com';
+  @override
+  String? get photoURL => null;
+  @override
+  List<UserInfo> get providerData => const [];
+  @override
+  UserMetadata get metadata => UserMetadata(
+    DateTime(2026, 7, 1).millisecondsSinceEpoch,
+    DateTime(2026, 12, 1).millisecondsSinceEpoch,
+  );
+  @override
+  bool get emailVerified => true;
+  @override
+  bool get isAnonymous => false;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}

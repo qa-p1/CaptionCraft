@@ -153,9 +153,7 @@ void main() {
       _testApp(home: HomeScreen(initialProjects: [project])),
     );
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -450));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text(project.name));
+    await tester.tap(find.byKey(const ValueKey('home_continue_editing')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 
