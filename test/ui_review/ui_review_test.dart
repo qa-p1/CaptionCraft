@@ -514,6 +514,50 @@ void main() {
     }
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('text clip editor', (tester) async {
+    final project = sampleProjects()[2];
+    final container = ProviderContainer(
+      overrides: [currentUserProvider.overrideWithValue(null)],
+    );
+    addTearDown(container.dispose);
+    useViewSize(tester, _phone);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: RepaintBoundary(
+          key: _rootKey,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.darkTheme,
+            home: EditorScreen(project: project),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 650));
+    final add = find.byKey(const ValueKey('dock_primary_add_text'));
+    await tester.ensureVisible(add);
+    await tester.tap(add);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await shot(tester, 'text-add');
+    await tester.tap(find.byKey(const ValueKey('text_editor_tab_style')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+    await shot(tester, 'text-style');
+    await tester.drag(
+      find.byKey(const PageStorageKey('text_editor_style_panel')),
+      const Offset(0, -400),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await shot(tester, 'text-style-2');
+    await tester.tap(find.byKey(const ValueKey('text_editor_tab_animation')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+    await shot(tester, 'text-animate');
+    expect(tester.takeException(), isNull);
+  });
 }
 
 final _rootKey = GlobalKey();

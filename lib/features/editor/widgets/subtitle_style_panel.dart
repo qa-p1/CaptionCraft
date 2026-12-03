@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/caption_font_service.dart';
 import '../models/timeline_models.dart';
@@ -8,6 +7,7 @@ import '../models/subtitle_style_model.dart';
 import '../providers/editor_provider.dart';
 import '../providers/subtitle_provider.dart';
 import 'animated_subtitle_overlay.dart';
+import 'color_swatches.dart';
 
 /// Style panel for customizing subtitle appearance.
 class SubtitleStylePanel extends ConsumerWidget {
@@ -363,7 +363,7 @@ class SubtitleStylePanel extends ConsumerWidget {
         // Text Color
         _sectionHeader('Text colour'),
         const SizedBox(height: 8),
-        _ColorSwatches(
+        ColorSwatches(
           keyPrefix: 'caption_text_color',
           selected: style.textColor,
           colors: _textSwatches,
@@ -381,7 +381,7 @@ class SubtitleStylePanel extends ConsumerWidget {
           const SizedBox(height: 12),
           _sectionHeader('Background colour'),
           const SizedBox(height: 8),
-          _ColorSwatches(
+          ColorSwatches(
             keyPrefix: 'caption_background_color',
             selected: style.backgroundColor,
             colors: _backgroundSwatches,
@@ -619,71 +619,35 @@ class SubtitleStylePanel extends ConsumerWidget {
     );
   }
 
-  void _showColorPicker(
+  Future<void> _showColorPicker(
     BuildContext context,
     WidgetRef ref,
     Color currentColor,
     bool isTextColor,
-  ) {
-    Color pickedColor = currentColor;
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        return AlertDialog(
-          backgroundColor: kSurface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          title: Text(
-            isTextColor ? 'Text colour' : 'Background colour',
-            style: TextStyle(color: kTextPrimary),
-          ),
-          content: SingleChildScrollView(
-            child: ColorPicker(
-              pickerColor: currentColor,
-              onColorChanged: (color) => pickedColor = color,
-              enableAlpha: false,
-              labelTypes: const [],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            TextButton(
-              onPressed: () {
-                if (_targetTrackIsLocked(ref.read(editorProvider).timeline)) {
-                  Navigator.pop(ctx);
-                  return;
-                }
-                // Re-read the target style when applying. The panel can stay
-                // open while another editor update arrives, and using the
-                // global style here would erase a selected cue's formatting.
-                final state = ref.read(subtitleProvider);
-                final liveStyle = entryIds == null
-                    ? state.globalStyle
-                    : state.entries
-                              .where((entry) => entryIds!.contains(entry.id))
-                              .firstOrNull
-                              ?.styleOverride ??
-                          state.globalStyle;
-                final style = liveStyle;
-                if (isTextColor) {
-                  _updateStyle(ref, style.copyWith(textColor: pickedColor));
-                } else {
-                  _updateStyle(
-                    ref,
-                    style.copyWith(backgroundColor: pickedColor),
-                  );
-                }
-                Navigator.pop(ctx);
-              },
-              child: const Text('Apply'),
-            ),
-          ],
-        );
-      },
+  ) async {
+    final picked = await showColourPickerDialog(
+      context,
+      title: isTextColor ? 'Text colour' : 'Background colour',
+      initial: currentColor,
+    );
+    if (picked == null) return;
+    if (_targetTrackIsLocked(ref.read(editorProvider).timeline)) return;
+    // Re-read the target style when applying. The panel can stay open while
+    // another editor update arrives, and using the global style here would
+    // erase a selected cue's formatting.
+    final state = ref.read(subtitleProvider);
+    final liveStyle = entryIds == null
+        ? state.globalStyle
+        : state.entries
+                  .where((entry) => entryIds!.contains(entry.id))
+                  .firstOrNull
+                  ?.styleOverride ??
+              state.globalStyle;
+    _updateStyle(
+      ref,
+      isTextColor
+          ? liveStyle.copyWith(textColor: picked)
+          : liveStyle.copyWith(backgroundColor: picked),
     );
   }
 }
@@ -775,113 +739,6 @@ class _PresetChip extends StatelessWidget {
                 ),
         ),
       ),
-    );
-  }
-}
-
-/// Common colours one tap away, plus a full picker.
-class _ColorSwatches extends StatelessWidget {
-  const _ColorSwatches({
-    required this.keyPrefix,
-    required this.selected,
-    required this.colors,
-    required this.onPick,
-    required this.onCustom,
-  });
-
-  final String keyPrefix;
-  final Color selected;
-  final List<Color> colors;
-  final ValueChanged<Color> onPick;
-  final VoidCallback onCustom;
-
-  @override
-  Widget build(BuildContext context) {
-    final isCustom = !colors.any(
-      (color) => color.toARGB32() == selected.toARGB32(),
-    );
-    Widget swatch({
-      required Key key,
-      required String label,
-      required bool active,
-      required VoidCallback onTap,
-      required Widget child,
-    }) {
-      return Tooltip(
-        message: label,
-        child: Semantics(
-          button: true,
-          selected: active,
-          label: label,
-          child: InkResponse(
-            key: key,
-            onTap: onTap,
-            radius: 24,
-            child: Container(
-              width: 38,
-              height: 38,
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: active ? kAccent : Colors.transparent,
-                  width: 2,
-                ),
-              ),
-              child: child,
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      children: [
-        for (final color in colors)
-          swatch(
-            key: ValueKey('${keyPrefix}_${color.toARGB32().toRadixString(16)}'),
-            label: '#${color.toARGB32().toRadixString(16).substring(2)}',
-            active: color.toARGB32() == selected.toARGB32(),
-            onTap: () => onPick(color),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: color,
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white24),
-              ),
-            ),
-          ),
-        swatch(
-          key: ValueKey('${keyPrefix}_custom'),
-          label: 'Custom colour',
-          active: isCustom,
-          onTap: onCustom,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: isCustom ? selected : null,
-              gradient: isCustom
-                  ? null
-                  : const SweepGradient(
-                      colors: [
-                        Color(0xFFFF4D4D),
-                        Color(0xFFFFE14D),
-                        Color(0xFF4DFF88),
-                        Color(0xFF4DB8FF),
-                        Color(0xFFB84DFF),
-                        Color(0xFFFF4D4D),
-                      ],
-                    ),
-              border: Border.all(color: Colors.white24),
-            ),
-            child: isCustom
-                ? null
-                : const Icon(Icons.add_rounded, size: 16, color: Colors.white),
-          ),
-        ),
-      ],
     );
   }
 }

@@ -74,7 +74,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(ColorPicker), findsOneWidget);
-    await tester.tap(find.widgetWithText(TextButton, 'Apply'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Apply'));
     await tester.pumpAndSettle();
 
     final state = container.read(subtitleProvider);
@@ -109,7 +109,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.textContaining('track is locked'), findsOneWidget);
-    await tester.tap(find.widgetWithText(TextButton, 'Apply'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Apply'));
     await tester.pumpAndSettle();
     expect(
       _entry(
