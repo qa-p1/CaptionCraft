@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/user_facing_error.dart';
 
 /// Shared destructive action for installed background, overlay, and sound
 /// libraries. It owns confirmation and feedback so every pack behaves the same.
@@ -64,13 +65,7 @@ class _AssetPackRemoveButtonState extends State<AssetPackRemoveButton> {
         );
     } catch (error) {
       if (!mounted) return;
-      final message = error
-          .toString()
-          .replaceFirst(
-            RegExp(r'^(?:Exception|AssetPackException|Bad state):\s*'),
-            '',
-          )
-          .trim();
+      final message = userFacingError(error);
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(

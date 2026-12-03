@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
-import '../../../shared/widgets/app_surface.dart';
 import '../../../shared/widgets/captioncraft_brand.dart';
 import '../models/discover_models.dart';
 import '../providers/discover_provider.dart';
@@ -111,25 +110,17 @@ class _DiscoverSheetState extends ConsumerState<DiscoverSheet> {
                             ),
                           ),
                           Text(
-                            'MEDIA & DOWNLOADS',
+                            'Find media and bring it into your edit',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: kTextSecondary,
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 1.05,
+                              fontSize: 12,
                             ),
                           ),
                         ],
                       ),
                     ),
-                    if (activeDownloads > 0) ...[
-                      AppStatusPill(
-                        label: '$activeDownloads active',
-                        color: kInfo,
-                        icon: Icons.downloading_rounded,
-                      ),
-                      const SizedBox(width: 8),
-                    ],
                     IconButton(
                       key: const ValueKey('discover-close'),
                       tooltip: 'Close Discover',

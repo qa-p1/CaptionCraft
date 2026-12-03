@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../models/discover_models.dart';
+import '../../../core/utils/user_facing_error.dart';
 
 typedef InspectYoutubeCallback = Future<void> Function(String url);
 typedef EnqueueYoutubeCallback =
@@ -210,7 +211,7 @@ class _DiscoverYoutubeTabState extends State<DiscoverYoutubeTab>
                           'Only download media you own, have permission to use, or are otherwise legally allowed to download.',
                           style: TextStyle(
                             color: kTextPrimary,
-                            fontSize: 11,
+                            fontSize: 12.5,
                             height: 1.35,
                           ),
                         ),
@@ -238,11 +239,11 @@ class _DiscoverYoutubeTabState extends State<DiscoverYoutubeTab>
         _videoCard(info),
         const SizedBox(height: 16),
         const Text(
-          'Download type',
+          'Download as',
           style: TextStyle(
             color: kTextPrimary,
-            fontSize: 12,
-            fontWeight: FontWeight.w800,
+            fontSize: 13.5,
+            fontWeight: FontWeight.w700,
           ),
         ),
         const SizedBox(height: 8),
@@ -254,12 +255,28 @@ class _DiscoverYoutubeTabState extends State<DiscoverYoutubeTab>
               ChoiceChip(
                 key: ValueKey('discover-youtube-kind-${kind.name}'),
                 selected: _selectedKind == kind,
+                showCheckmark: false,
                 onSelected: (_) => _selectKind(kind, info),
-                avatar: Icon(_kindIcon(kind), size: 16),
+                avatar: Icon(
+                  _kindIcon(kind),
+                  size: 16,
+                  color: _selectedKind == kind ? kAccent : kTextSecondary,
+                ),
                 label: Text(_kindLabel(kind)),
               ),
           ],
         ),
+        if (_selectedKind case final kind?) ...[
+          const SizedBox(height: 6),
+          Text(
+            _kindDescription(kind),
+            style: const TextStyle(
+              color: kTextSecondary,
+              fontSize: 12.5,
+              height: 1.35,
+            ),
+          ),
+        ],
         const SizedBox(height: 15),
         DropdownButtonFormField<String>(
           // Recreate the form field when its option group changes; otherwise
@@ -291,7 +308,7 @@ class _DiscoverYoutubeTabState extends State<DiscoverYoutubeTab>
               ? null
               : (id) => setState(() => _selectedFormatId = id),
         ),
-        if (selectedFormat != null) ...[
+        if (selectedFormat != null && _hasExtraDetails(selectedFormat)) ...[
           const SizedBox(height: 10),
           _formatDetails(selectedFormat),
         ],
@@ -320,13 +337,13 @@ class _DiscoverYoutubeTabState extends State<DiscoverYoutubeTab>
             'I own this media or have permission to download and use it.',
             style: TextStyle(
               color: kTextPrimary,
-              fontSize: 11,
+              fontSize: 13,
               fontWeight: FontWeight.w600,
             ),
           ),
           subtitle: const Text(
             'Downloads must follow the creator’s rights, YouTube’s terms, and applicable law.',
-            style: TextStyle(color: kTextSecondary, fontSize: 10),
+            style: TextStyle(color: kTextSecondary, fontSize: 12),
           ),
         ),
         const SizedBox(height: 10),
@@ -405,12 +422,12 @@ class _DiscoverYoutubeTabState extends State<DiscoverYoutubeTab>
                     info.author,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: kTextSecondary, fontSize: 10),
+                    style: const TextStyle(color: kTextSecondary, fontSize: 12),
                   ),
                   const SizedBox(height: 4),
                   Text(
                     '${_formatDuration(info.duration)} • ${info.formats.length} options',
-                    style: const TextStyle(color: kTextSecondary, fontSize: 10),
+                    style: const TextStyle(color: kTextSecondary, fontSize: 12),
                   ),
                 ],
               ),
@@ -434,16 +451,19 @@ class _DiscoverYoutubeTabState extends State<DiscoverYoutubeTab>
     );
   }
 
+  bool _hasExtraDetails(YoutubeFormatOption format) =>
+      (format.framesPerSecond ?? 0) > 0 ||
+      (format.bitrate ?? 0) > 0 ||
+      format.videoCodec?.trim().isNotEmpty == true ||
+      format.audioCodec?.trim().isNotEmpty == true;
+
   Widget _formatDetails(YoutubeFormatOption format) {
+    // Container, resolution and size are already in the menu above; this
+    // card only adds what is not.
     final details = <String>[
-      format.container.toUpperCase(),
-      if (format.resolutionLabel?.trim().isNotEmpty == true)
-        format.resolutionLabel!,
       if (format.framesPerSecond case final fps? when fps > 0) '$fps fps',
       if (format.bitrate case final bitrate? when bitrate > 0)
         '${(bitrate / 1000).round()} kbps',
-      if (format.estimatedBytes case final bytes? when bytes > 0)
-        _formatBytes(bytes),
     ];
     final codecs = <String>[
       if (format.videoCodec?.trim().isNotEmpty == true) format.videoCodec!,
@@ -465,21 +485,25 @@ class _DiscoverYoutubeTabState extends State<DiscoverYoutubeTab>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  details.join(' • '),
-                  style: const TextStyle(
-                    color: kTextPrimary,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
+                if (details.isNotEmpty)
+                  Text(
+                    details.join(' • '),
+                    style: const TextStyle(
+                      color: kTextPrimary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
                 if (codecs.isNotEmpty) ...[
                   const SizedBox(height: 2),
                   Text(
                     codecs.join(' + '),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: kTextSecondary, fontSize: 9),
+                    style: const TextStyle(
+                      color: kTextSecondary,
+                      fontSize: 11.5,
+                    ),
                   ),
                 ],
               ],
@@ -512,7 +536,7 @@ class _DiscoverYoutubeTabState extends State<DiscoverYoutubeTab>
                   _downloadStatusLabel(item.status),
                   style: const TextStyle(
                     color: kTextPrimary,
-                    fontSize: 11,
+                    fontSize: 12.5,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -539,7 +563,7 @@ class _DiscoverYoutubeTabState extends State<DiscoverYoutubeTab>
                 : item.receivedBytes > 0
                 ? _formatBytes(item.receivedBytes)
                 : 'Preparing…',
-            style: const TextStyle(color: kTextSecondary, fontSize: 9),
+            style: const TextStyle(color: kTextSecondary, fontSize: 11.5),
           ),
         ],
       ),
@@ -564,7 +588,7 @@ class _DiscoverYoutubeTabState extends State<DiscoverYoutubeTab>
           Expanded(
             child: Text(
               error,
-              style: const TextStyle(color: kTextPrimary, fontSize: 11),
+              style: const TextStyle(color: kTextPrimary, fontSize: 12.5),
             ),
           ),
           if (_localError != null)
@@ -694,6 +718,14 @@ class _DiscoverYoutubeTabState extends State<DiscoverYoutubeTab>
     YoutubeDownloadKind.audioOnly => 'Audio only',
   };
 
+  String _kindDescription(YoutubeDownloadKind kind) => switch (kind) {
+    YoutubeDownloadKind.muxedVideo =>
+      'One file with picture and sound. Fastest to download.',
+    YoutubeDownloadKind.splitVideoAudio =>
+      'Up to the best resolution. Picture and sound download separately and are merged.',
+    YoutubeDownloadKind.audioOnly => 'Just the sound, for music or voice.',
+  };
+
   String _kindButtonLabel(YoutubeDownloadKind kind) => switch (kind) {
     YoutubeDownloadKind.muxedVideo ||
     YoutubeDownloadKind.splitVideoAudio => 'video',
@@ -741,8 +773,5 @@ class _DiscoverYoutubeTabState extends State<DiscoverYoutubeTab>
     return '$bytes B';
   }
 
-  String _friendlyError(Object error) => error
-      .toString()
-      .replaceFirst(RegExp(r'^(Exception|StateError|ArgumentError):\s*'), '')
-      .trim();
+  String _friendlyError(Object error) => userFacingError(error);
 }

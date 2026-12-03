@@ -15,6 +15,7 @@ import '../models/sound_effect_library_asset.dart';
 import '../providers/asset_pack_provider.dart';
 import 'asset_pack_download_panel.dart';
 import 'resizable_editor_sheet.dart';
+import '../../../core/utils/user_facing_error.dart';
 
 export 'asset_pack_facade.dart' show AssetPackFacade, AssetPackServiceFacade;
 
@@ -1590,15 +1591,7 @@ class _SfxLibrarySheetState extends ConsumerState<SfxLibrarySheet> {
         normalized.contains('too many requests');
   }
 
-  String _friendlyError(Object error) {
-    return error
-        .toString()
-        .replaceFirst(
-          RegExp(r'^(Exception|StateError|AssetPackException):\s*'),
-          '',
-        )
-        .trim();
-  }
+  String _friendlyError(Object error) => userFacingError(error);
 
   Uri? _safeExternalUri(String? value) {
     if (value == null || value.trim().isEmpty) return null;

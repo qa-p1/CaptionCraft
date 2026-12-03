@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../models/discover_models.dart';
+import '../../../core/utils/user_facing_error.dart';
 
 typedef InspectInstagramCallback = Future<void> Function(String url);
 typedef EnqueueInstagramCallback =
@@ -94,17 +95,8 @@ class _DiscoverInstagramTabState extends State<DiscoverInstagramTab>
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
       children: [
         const Text(
-          'Instagram',
-          style: TextStyle(
-            color: kTextPrimary,
-            fontSize: 20,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const SizedBox(height: 5),
-        const Text(
-          'Inspect a supported public Reel or post, choose its media, and send it to Downloads.',
-          style: TextStyle(color: kTextSecondary, fontSize: 12, height: 1.35),
+          'Paste a public Reel or post link, pick its media, and send it to Downloads.',
+          style: TextStyle(color: kTextSecondary, fontSize: 13, height: 1.4),
         ),
         const SizedBox(height: 14),
         TextField(
@@ -176,7 +168,7 @@ class _DiscoverInstagramTabState extends State<DiscoverInstagramTab>
             ),
             subtitle: const Text(
               'Downloads must follow the creator’s rights, Instagram’s terms, and applicable law.',
-              style: TextStyle(color: kTextSecondary, fontSize: 10),
+              style: TextStyle(color: kTextSecondary, fontSize: 12),
             ),
           ),
           const SizedBox(height: 8),
@@ -236,7 +228,7 @@ class _DiscoverInstagramTabState extends State<DiscoverInstagramTab>
           Text(
             'Public media exposed by Instagram can be inspected without leaving the editor.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: kTextSecondary, fontSize: 11),
+            style: TextStyle(color: kTextSecondary, fontSize: 12.5),
           ),
         ],
       ),
@@ -294,7 +286,7 @@ class _DiscoverInstagramTabState extends State<DiscoverInstagramTab>
                 const SizedBox(height: 5),
                 Text(
                   '${info.isReel ? 'Reel' : 'Post'} • ${info.author} • ${info.media.length} media item${info.media.length == 1 ? '' : 's'}',
-                  style: const TextStyle(color: kTextSecondary, fontSize: 10),
+                  style: const TextStyle(color: kTextSecondary, fontSize: 12),
                 ),
               ],
             ),
@@ -335,7 +327,7 @@ class _DiscoverInstagramTabState extends State<DiscoverInstagramTab>
                 ),
                 subtitle: Text(
                   entry.$2.mimeType ?? entry.$2.kind.name,
-                  style: const TextStyle(color: kTextSecondary, fontSize: 10),
+                  style: const TextStyle(color: kTextSecondary, fontSize: 12),
                 ),
               ),
           ],
@@ -365,7 +357,7 @@ class _DiscoverInstagramTabState extends State<DiscoverInstagramTab>
               item.hasKnownProgress
                   ? 'Downloading • ${(item.progress * 100).round()}%'
                   : 'Downloading Instagram media…',
-              style: const TextStyle(color: kTextPrimary, fontSize: 11),
+              style: const TextStyle(color: kTextPrimary, fontSize: 12.5),
             ),
           ),
           IconButton(
@@ -388,7 +380,10 @@ class _DiscoverInstagramTabState extends State<DiscoverInstagramTab>
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: kError.withValues(alpha: 0.35)),
       ),
-      child: Text(message, style: const TextStyle(color: kError, fontSize: 11)),
+      child: Text(
+        message,
+        style: const TextStyle(color: kError, fontSize: 12.5),
+      ),
     );
   }
 
@@ -431,8 +426,5 @@ class _DiscoverInstagramTabState extends State<DiscoverInstagramTab>
         .firstOrNull;
   }
 
-  String _friendlyError(Object error) => error
-      .toString()
-      .replaceFirst(RegExp(r'^(Exception|StateError|FormatException):\s*'), '')
-      .trim();
+  String _friendlyError(Object error) => userFacingError(error);
 }

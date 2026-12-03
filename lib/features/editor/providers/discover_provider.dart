@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/utils/discover_download_manager.dart';
 import '../models/discover_models.dart';
+import '../../../core/utils/user_facing_error.dart';
 
 class DiscoverState {
   const DiscoverState({
@@ -302,13 +303,7 @@ class DiscoverNotifier extends StateNotifier<DiscoverState> {
     }
   }
 
-  static String _errorText(Object error) {
-    final value = error.toString().replaceFirst(
-      RegExp(r'^(?:Bad state|Invalid argument|FormatException):\s*'),
-      '',
-    );
-    return value.length <= 300 ? value : '${value.substring(0, 297)}...';
-  }
+  static String _errorText(Object error) => userFacingError(error);
 
   @override
   void dispose() {

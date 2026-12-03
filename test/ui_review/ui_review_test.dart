@@ -39,10 +39,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:caption_craft/features/editor/models/discover_models.dart';
+import 'package:caption_craft/features/editor/providers/discover_provider.dart';
+import 'package:caption_craft/features/editor/widgets/discover_sheet.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../api_key_vault_test.dart' show MemoryVaultStorage;
+import '../support/discover_fakes.dart';
 
 const _capture = bool.fromEnvironment('CAPTURE_UI');
 const _phone = Size(390, 844);
@@ -747,6 +751,63 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('keyframe_graph_select_all')));
     await settle();
     await shot(tester, 'keyframe-graph-selected');
+  });
+
+  testWidgets('discover', (tester) async {
+    final now = DateTime(2026, 12, 1, 10);
+    final facade = FakeDiscoverFacade(
+      initialItems: [
+        fakeDownloadItem(
+          id: 'beach',
+          status: DiscoverDownloadStatus.downloading,
+          now: now,
+          receivedBytes: 3200000,
+          totalBytes: 8400000,
+        ),
+        fakeDownloadItem(
+          id: 'interview',
+          status: DiscoverDownloadStatus.completed,
+          now: now,
+          localPath: '/tmp/interview.mp4',
+          receivedBytes: 12000000,
+          totalBytes: 12000000,
+        ),
+        fakeDownloadItem(
+          id: 'broll',
+          status: DiscoverDownloadStatus.failed,
+          now: now,
+          errorMessage: 'The server closed the connection.',
+        ),
+      ],
+    );
+    addTearDown(facade.dispose);
+    await pumpScreen(
+      tester,
+      DiscoverSheet(
+        browserControllerOverride: FakeDiscoverBrowser(),
+        browserSurfaceBuilder: (_, _) => const ColoredBox(color: kBackground),
+        onAddToTimeline: (_) async {},
+      ),
+      overrides: [discoverDownloadFacadeProvider.overrideWithValue(facade)],
+    );
+    await tester.pumpAndSettle();
+    await shot(tester, 'discover-browser');
+    await tester.tap(find.byKey(const ValueKey('discover-nav-youtube')));
+    await tester.pumpAndSettle();
+    await shot(tester, 'discover-youtube');
+    await tester.enterText(
+      find.byKey(const ValueKey('discover-youtube-url')),
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    );
+    await tester.tap(find.byKey(const ValueKey('discover-youtube-inspect')));
+    await tester.pumpAndSettle();
+    await shot(tester, 'discover-youtube-options');
+    await tester.tap(find.byKey(const ValueKey('discover-nav-instagram')));
+    await tester.pumpAndSettle();
+    await shot(tester, 'discover-instagram');
+    await tester.tap(find.byKey(const ValueKey('discover-nav-downloads')));
+    await tester.pumpAndSettle();
+    await shot(tester, 'discover-downloads');
   });
 }
 

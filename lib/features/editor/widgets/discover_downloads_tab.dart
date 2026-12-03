@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../models/discover_models.dart';
+import '../../../core/utils/user_facing_error.dart';
 
 typedef DiscoverDownloadItemCallback =
     Future<void> Function(DiscoverDownloadItem item);
@@ -79,7 +80,7 @@ class _DiscoverDownloadsTabState extends State<DiscoverDownloadsTab>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Download manager',
+                  'Downloads',
                   style: TextStyle(
                     color: kTextPrimary,
                     fontSize: 13,
@@ -91,18 +92,11 @@ class _DiscoverDownloadsTabState extends State<DiscoverDownloadsTab>
                   active > 0
                       ? '$active active • $ready ready to add'
                       : '$ready ready to add • ${widget.downloads.length} total',
-                  style: const TextStyle(color: kTextSecondary, fontSize: 10),
+                  style: const TextStyle(color: kTextSecondary, fontSize: 12),
                 ),
               ],
             ),
           ),
-          if (active > 0)
-            Badge(
-              key: const ValueKey('discover-downloads-active-badge'),
-              label: Text('$active'),
-              backgroundColor: kAccent,
-              child: const Icon(Icons.downloading_rounded, color: kTextPrimary),
-            ),
         ],
       ),
     );
@@ -158,7 +152,7 @@ class _DiscoverDownloadsTabState extends State<DiscoverDownloadsTab>
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: kTextSecondary,
-                  fontSize: 11,
+                  fontSize: 12.5,
                   height: 1.4,
                 ),
               ),
@@ -214,8 +208,8 @@ class _DiscoverDownloadsTabState extends State<DiscoverDownloadsTab>
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: kTextPrimary,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                       const SizedBox(height: 3),
@@ -225,7 +219,7 @@ class _DiscoverDownloadsTabState extends State<DiscoverDownloadsTab>
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: kTextSecondary,
-                          fontSize: 9,
+                          fontSize: 11.5,
                         ),
                       ),
                     ],
@@ -248,7 +242,7 @@ class _DiscoverDownloadsTabState extends State<DiscoverDownloadsTab>
               const SizedBox(height: 5),
               Text(
                 _progressLabel(item),
-                style: const TextStyle(color: kTextSecondary, fontSize: 9),
+                style: const TextStyle(color: kTextSecondary, fontSize: 11.5),
               ),
             ],
             if (item.errorMessage?.trim().isNotEmpty == true) ...[
@@ -259,17 +253,40 @@ class _DiscoverDownloadsTabState extends State<DiscoverDownloadsTab>
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   color: kError,
-                  fontSize: 10,
+                  fontSize: 12,
                   height: 1.3,
                 ),
               ),
             ],
-            const SizedBox(height: 9),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              alignment: WrapAlignment.end,
+            const SizedBox(height: 10),
+            Row(
               children: [
+                // Completed items lead with the button and give it all the
+                // free width; other states push their icons to the right.
+                if (item.canImport)
+                  Expanded(
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: FilledButton.icon(
+                        key: ValueKey('discover-download-add-${item.id}'),
+                        onPressed: busy ? null : () => _addToTimeline(item),
+                        icon: busy
+                            ? const SizedBox.square(
+                                dimension: 15,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: kOnAccent,
+                                ),
+                              )
+                            : const Icon(Icons.add_rounded, size: 17),
+                        label: const Text(
+                          'Add to timeline',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  ),
                 if (!item.isTerminal)
                   _smallAction(
                     key: ValueKey('discover-download-cancel-${item.id}'),
@@ -288,35 +305,22 @@ class _DiscoverDownloadsTabState extends State<DiscoverDownloadsTab>
                         ? null
                         : () => _run(item.id, widget.onRetry),
                   ),
+                if (!item.canImport) const Spacer(),
                 if (item.canImport)
-                  _smallAction(
+                  IconButton(
                     key: ValueKey('discover-download-open-${item.id}'),
-                    label: 'Open',
-                    icon: Icons.open_in_new_rounded,
+                    tooltip: 'Open file',
+                    color: kTextSecondary,
                     onPressed: busy ? null : () => _open(item.id),
+                    icon: const Icon(Icons.open_in_new_rounded, size: 20),
                   ),
-                _smallAction(
+                IconButton(
                   key: ValueKey('discover-download-delete-${item.id}'),
-                  label: 'Delete',
-                  icon: Icons.delete_outline_rounded,
-                  foregroundColor: kError,
+                  tooltip: 'Delete download',
+                  color: kTextSecondary,
                   onPressed: busy ? null : () => _confirmDelete(item),
+                  icon: const Icon(Icons.delete_outline_rounded, size: 20),
                 ),
-                if (item.canImport)
-                  FilledButton.icon(
-                    key: ValueKey('discover-download-add-${item.id}'),
-                    onPressed: busy ? null : () => _addToTimeline(item),
-                    icon: busy
-                        ? const SizedBox.square(
-                            dimension: 15,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: kOnAccent,
-                            ),
-                          )
-                        : const Icon(Icons.add_rounded, size: 17),
-                    label: const Text('Add to timeline'),
-                  ),
               ],
             ),
           ],
@@ -367,7 +371,7 @@ class _DiscoverDownloadsTabState extends State<DiscoverDownloadsTab>
         label,
         style: TextStyle(
           color: color,
-          fontSize: 9.5,
+          fontSize: 11.5,
           fontWeight: FontWeight.w800,
         ),
       ),
@@ -379,14 +383,10 @@ class _DiscoverDownloadsTabState extends State<DiscoverDownloadsTab>
     required String label,
     required IconData icon,
     required VoidCallback? onPressed,
-    Color? foregroundColor,
   }) {
     return TextButton.icon(
       key: key,
       onPressed: onPressed,
-      style: foregroundColor == null
-          ? null
-          : TextButton.styleFrom(foregroundColor: foregroundColor),
       icon: Icon(icon, size: 16),
       label: Text(label),
     );
@@ -410,7 +410,7 @@ class _DiscoverDownloadsTabState extends State<DiscoverDownloadsTab>
           Expanded(
             child: Text(
               error,
-              style: const TextStyle(color: kTextPrimary, fontSize: 10),
+              style: const TextStyle(color: kTextPrimary, fontSize: 12),
             ),
           ),
           if (_localError != null)
@@ -532,8 +532,5 @@ class _DiscoverDownloadsTabState extends State<DiscoverDownloadsTab>
     return '$bytes B';
   }
 
-  String _friendlyError(Object error) => error
-      .toString()
-      .replaceFirst(RegExp(r'^(Exception|StateError|ArgumentError):\s*'), '')
-      .trim();
+  String _friendlyError(Object error) => userFacingError(error);
 }

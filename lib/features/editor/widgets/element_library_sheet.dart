@@ -18,6 +18,7 @@ import '../providers/asset_pack_provider.dart';
 import '../../settings/screens/api_settings_screen.dart';
 import 'asset_pack_download_panel.dart';
 import 'resizable_editor_sheet.dart';
+import '../../../core/utils/user_facing_error.dart';
 
 export 'asset_pack_facade.dart' show AssetPackFacade, AssetPackServiceFacade;
 
@@ -1610,15 +1611,7 @@ class _ElementLibrarySheetState extends ConsumerState<ElementLibrarySheet> {
     );
   }
 
-  String _friendlyError(Object error) {
-    return error
-        .toString()
-        .replaceFirst(
-          RegExp(r'^(Exception|AssetPackException|Bad state):\s*'),
-          '',
-        )
-        .trim();
-  }
+  String _friendlyError(Object error) => userFacingError(error);
 
   String? _assetSourceUrl(ElementLibraryAsset asset) {
     final source = asset.sourcePageUrl?.trim();

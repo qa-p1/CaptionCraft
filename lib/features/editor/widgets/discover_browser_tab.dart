@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/discover_media_extraction_service.dart';
 import '../models/discover_models.dart';
+import '../../../core/utils/user_facing_error.dart';
 
 typedef DiscoverBrowserDownloadCallback =
     Future<void> Function(
@@ -294,7 +295,7 @@ class _DiscoverBrowserTabState extends State<DiscoverBrowserTab>
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: kTextSecondary,
-                    fontSize: 10,
+                    fontSize: 12,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -312,18 +313,33 @@ class _DiscoverBrowserTabState extends State<DiscoverBrowserTab>
             child: Badge(
               isLabelVisible: _candidates.isNotEmpty,
               label: Text('${_candidates.length}'),
-              child: IconButton(
-                key: const ValueKey('discover-browser-scan'),
-                tooltip: 'Find downloadable media on this page',
-                onPressed: _browserController == null || _isScanning
-                    ? null
-                    : () => unawaited(_scanPage()),
-                icon: _isScanning
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.perm_media_outlined, size: 20),
+              // The reason this browser exists, so it gets a label.
+              child: Tooltip(
+                message: 'Find downloadable media on this page',
+                child: FilledButton.tonalIcon(
+                  key: const ValueKey('discover-browser-scan'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: kAccent.withValues(alpha: 0.16),
+                    foregroundColor: kAccent,
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    textStyle: const TextStyle(
+                      fontFamily: kFontFamily,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  onPressed: _browserController == null || _isScanning
+                      ? null
+                      : () => unawaited(_scanPage()),
+                  icon: _isScanning
+                      ? const SizedBox.square(
+                          dimension: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.perm_media_outlined, size: 18),
+                  label: const Text('Find media'),
+                ),
               ),
             ),
           ),
@@ -366,7 +382,7 @@ class _DiscoverBrowserTabState extends State<DiscoverBrowserTab>
           Expanded(
             child: Text(
               _error!,
-              style: const TextStyle(color: kTextPrimary, fontSize: 11),
+              style: const TextStyle(color: kTextPrimary, fontSize: 12.5),
             ),
           ),
           IconButton(
@@ -411,7 +427,7 @@ class _DiscoverBrowserTabState extends State<DiscoverBrowserTab>
                       '${_candidates.length} result${_candidates.length == 1 ? '' : 's'} • no extra download menu',
                       style: const TextStyle(
                         color: kTextSecondary,
-                        fontSize: 10,
+                        fontSize: 12,
                       ),
                     ),
                   ],
@@ -533,7 +549,7 @@ class _DiscoverBrowserTabState extends State<DiscoverBrowserTab>
                                 'Adding…',
                                 style: TextStyle(
                                   color: Colors.white,
-                                  fontSize: 11,
+                                  fontSize: 12.5,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -558,7 +574,7 @@ class _DiscoverBrowserTabState extends State<DiscoverBrowserTab>
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               color: kTextPrimary,
-                              fontSize: 11,
+                              fontSize: 12.5,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -569,7 +585,7 @@ class _DiscoverBrowserTabState extends State<DiscoverBrowserTab>
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               color: kTextSecondary,
-                              fontSize: 9,
+                              fontSize: 11.5,
                             ),
                           ),
                         ],
@@ -647,7 +663,7 @@ class _DiscoverBrowserTabState extends State<DiscoverBrowserTab>
               isVideo ? 'Video' : 'Image',
               style: const TextStyle(
                 color: Colors.white,
-                fontSize: 9,
+                fontSize: 11.5,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -887,10 +903,7 @@ class _DiscoverBrowserTabState extends State<DiscoverBrowserTab>
     return '$bytes B';
   }
 
-  String _friendlyError(Object error) => error
-      .toString()
-      .replaceFirst(RegExp(r'^(Exception|StateError):\s*'), '')
-      .trim();
+  String _friendlyError(Object error) => userFacingError(error);
 }
 
 class _NativeDiscoverBrowserSurface extends StatefulWidget {
