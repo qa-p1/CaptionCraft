@@ -5861,6 +5861,70 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                     refreshClip();
                   },
                 ),
+                if (!clip.freezeFrame) ...[
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Slip',
+                          style: TextStyle(
+                            color: kTextSecondary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      for (final (key, icon, tooltip, deltaMs) in const [
+                        (
+                          'slip_back_second',
+                          Icons.keyboard_double_arrow_left_rounded,
+                          'Show 1 s earlier in the source',
+                          -1000,
+                        ),
+                        (
+                          'slip_back_frame',
+                          Icons.chevron_left_rounded,
+                          'Show 1 frame earlier in the source',
+                          -33,
+                        ),
+                        (
+                          'slip_forward_frame',
+                          Icons.chevron_right_rounded,
+                          'Show 1 frame later in the source',
+                          33,
+                        ),
+                        (
+                          'slip_forward_second',
+                          Icons.keyboard_double_arrow_right_rounded,
+                          'Show 1 s later in the source',
+                          1000,
+                        ),
+                      ])
+                        IconButton(
+                          key: ValueKey(key),
+                          tooltip: tooltip,
+                          icon: Icon(icon),
+                          // Slip keeps the clip's place and length on the
+                          // timeline and moves which part of the source plays.
+                          onPressed: () {
+                            final length = (trimRange.end - trimRange.start)
+                                .round();
+                            final start = (trimRange.start.round() + deltaMs)
+                                .clamp(0, math.max(0, assetDurationMs - length))
+                                .toInt();
+                            if (start == trimRange.start.round()) return;
+                            _applySourceTrim(
+                              clip,
+                              sourceStartMs: start,
+                              sourceEndMs: start + length,
+                            );
+                            refreshClip();
+                          },
+                        ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 14),
                 _sheetSectionTitle('SPEED'),
                 const SizedBox(height: 8),
@@ -5942,6 +6006,19 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                     ),
                   ],
                 ),
+                if (!clip.freezeFrame &&
+                    (clip.type == TimelineTrackType.video ||
+                        clip.type == TimelineTrackType.audio)) ...[
+                  const SizedBox(height: 8),
+                  _sheetActionTile(
+                    icon: Icons.speed_rounded,
+                    label: 'Speed ramp…',
+                    onTap: () {
+                      Navigator.pop(context);
+                      _openSpeedRampSheet(clip);
+                    },
+                  ),
+                ],
               ],
             ),
           );
