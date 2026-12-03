@@ -34,7 +34,11 @@ jobs:
       FIREBASE_CPP_SDK_URL: https://dl.google.com/firebase/sdk/cpp/firebase_cpp_sdk_windows_13.4.0.zip
       FIREBASE_CPP_SDK_VERSION: 13.4.0
       FFMPEGKIT_ARCHIVE: ffmpeg-kit-windows-x86_64-full-gpl-8.1.2.zip
-      FFMPEGKIT_SHA256: 83d67fec21e569c8e8177b3c7ac7d7579785582672b6ee3cab72fbec320b4215
+      # Upstream rebuilt this asset in place on 2026-11-17 (plugin release
+      # 4.7.1, commit a69936f: Windows pipe and native-crash fixes). Only
+      # libffmpegkit.dll changed and it still exports every symbol the
+      # pinned 4.6.2 plugin loads.
+      FFMPEGKIT_SHA256: 60658977ff8566e451fe267f22d16561c17a5d9e9b4a47b08caa13e5b8d6f3b7
       FFMPEGKIT_URL: https://github.com/sk3llo/ffmpeg_kit_flutter/releases/download/8.1.2-full-gpl/ffmpeg-kit-windows-x86_64-full-gpl-8.1.2.zip
 
     steps:

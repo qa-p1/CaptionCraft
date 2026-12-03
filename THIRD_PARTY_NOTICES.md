@@ -36,7 +36,7 @@ must not be described as an LGPL-only binary. See
 The iOS/Windows inputs come from
 [`8.1.2-full-gpl`](https://github.com/sk3llo/ffmpeg_kit_flutter/releases/tag/8.1.2-full-gpl),
 tag commit `437356ab7efb22ba0a70cbf23ca4bf7b3f693d38`. The Windows archive's pinned
-SHA-256 is `83d67fec21e569c8e8177b3c7ac7d7579785582672b6ee3cab72fbec320b4215`.
+SHA-256 is `60658977ff8566e451fe267f22d16561c17a5d9e9b4a47b08caa13e5b8d6f3b7`.
 It also bundles separately licensed x264/x265, libass, font, compression and
 other support libraries. A Flutter-wrapper source tag does not supply all of
 those native sources.

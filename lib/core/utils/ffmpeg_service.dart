@@ -340,6 +340,10 @@ class FFmpegService {
       'showwavespic=s=${width}x$height:colors=white',
       '-frames:v',
       '1',
+      // An image output cannot carry the source's audio; newer FFmpeg
+      // auto-selects it anyway and fails without this.
+      '-an',
+      '-sn',
       outputPath,
     ]);
     final returnCode = await session.getReturnCode();
@@ -373,6 +377,8 @@ class FFmpegService {
       "scale='min(iw,$maximumWidth)':-2:flags=lanczos,format=rgba",
       '-frames:v',
       '1',
+      '-an',
+      '-sn',
       outputPath,
     ]);
     final returnCode = await session.getReturnCode();
@@ -659,6 +665,8 @@ class FFmpegService {
         '1',
         '-q:v',
         '6',
+        '-an',
+        '-sn',
         outputPath,
       ], job: job);
       if (!ReturnCode.isSuccess(await session.getReturnCode())) return '';

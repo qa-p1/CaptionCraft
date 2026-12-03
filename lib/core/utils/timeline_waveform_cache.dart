@@ -224,7 +224,31 @@ class TimelineWaveformCache {
     required int width,
     required int height,
   }) async {
-    final session = await FFmpegKit.executeWithArguments([
+    final session = await FFmpegKit.executeWithArguments(
+      ffmpegArguments(
+        sourcePath: sourcePath,
+        outputPath: outputPath,
+        sourceStart: sourceStart,
+        sourceDuration: sourceDuration,
+        audioStreamIndex: audioStreamIndex,
+        width: width,
+        height: height,
+      ),
+    );
+    return ReturnCode.isSuccess(await session.getReturnCode());
+  }
+
+  /// The FFmpeg command that draws one waveform strip as a PNG.
+  static List<String> ffmpegArguments({
+    required String sourcePath,
+    required String outputPath,
+    required Duration sourceStart,
+    required Duration sourceDuration,
+    required int audioStreamIndex,
+    required int width,
+    required int height,
+  }) {
+    return [
       '-y',
       '-ss',
       _seconds(sourceStart),
@@ -232,15 +256,17 @@ class TimelineWaveformCache {
       _seconds(sourceDuration),
       '-i',
       sourcePath,
-      '-map',
-      '0:a:$audioStreamIndex',
+      // Feed only the chosen audio stream into the filter and map only its
+      // picture. Mapping the raw audio as well adds an audio stream to the
+      // PNG output, which FFmpeg rejects ("no encoder for image2").
       '-filter_complex',
-      'showwavespic=s=${width}x$height:colors=white',
+      '[0:a:$audioStreamIndex]showwavespic=s=${width}x$height:colors=white[wave]',
+      '-map',
+      '[wave]',
       '-frames:v',
       '1',
       outputPath,
-    ]);
-    return ReturnCode.isSuccess(await session.getReturnCode());
+    ];
   }
 
   static String _seconds(Duration duration) {

@@ -75,6 +75,7 @@ import '../widgets/voiceover_sheet.dart';
 import '../widgets/remove_pauses_sheet.dart';
 import '../widgets/translate_captions_sheet.dart';
 import '../widgets/speed_ramp_sheet.dart';
+import '../../../core/utils/linux_file_dialogs.dart';
 import '../widgets/text_to_speech_sheet.dart';
 import '../../../core/utils/text_to_speech_service.dart';
 import '../services/timeline_speed_ramp.dart';
@@ -3696,6 +3697,13 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
         if (destinationPath == null || !mounted) return;
         if (path.extension(destinationPath).toLowerCase() != '.$extension') {
           destinationPath += '.$extension';
+        }
+        final fallback = PortalAwareFilePicker.lastFallbackSavePath;
+        if (fallback != null && mounted) {
+          SnackBarHelper.showInfo(
+            context,
+            'No file dialog on this desktop. Saving to $fallback',
+          );
         }
       } catch (error) {
         if (mounted) {

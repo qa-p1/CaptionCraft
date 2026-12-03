@@ -8,6 +8,8 @@ import 'core/utils/desktop_window_close_service.dart';
 import 'firebase_options.dart';
 import 'core/utils/platform_info.dart';
 import 'package:video_player_media_kit/video_player_media_kit.dart';
+import 'package:file_picker/file_picker.dart';
+import 'core/utils/linux_file_dialogs.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -23,6 +25,9 @@ void main() async {
   // Linux has no first-party video_player backend; media_kit (libmpv)
   // provides one. Other platforms keep their native players.
   VideoPlayerMediaKit.ensureInitialized(linux: true);
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.linux) {
+    FilePicker.platform = PortalAwareFilePicker(FilePicker.platform);
+  }
 
   var launchMode = CaptionCraftLaunchMode.cloud;
   if (isDesktopPlatform &&
