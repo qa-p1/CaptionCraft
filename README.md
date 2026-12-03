@@ -18,7 +18,7 @@ Build success does not establish store approval.
 | --- | --- | --- |
 | Android 7.0+ | Signed APKs: arm64-v8a, armeabi-v7a, x86_64 | ARM64 suits most current phones. The AAB is for Play Console, not direct installation. |
 | Windows x64 | Portable ZIP | Extract completely; run caption_craft.exe beside its DLLs and data folder. Local projects/keys only; no cloud login. |
-| Linux x64 | Portable tar.gz | Needs GTK 3, libsecret, json-glib and **libmpv** from your distribution. Local projects/keys only. |
+| Linux x64 | Portable tar.gz | Needs GTK 3, libsecret, json-glib and **libmpv** from your distribution; file dialogs use the XDG desktop portal. Local projects/keys only. |
 | iOS 15+ | **Unsigned** IPA | Requires Apple signing/provisioning. Not directly installable or an App Store/TestFlight release. |
 
 Desktop builds are unsigned portable applications, not installers. Back up
