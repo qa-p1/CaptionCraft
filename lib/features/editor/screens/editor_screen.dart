@@ -82,6 +82,7 @@ import '../services/desktop_workspace_preferences.dart';
 import '../widgets/desktop_inspector_panel.dart';
 import '../widgets/desktop_media_panel.dart';
 import '../widgets/desktop_workspace.dart';
+import '../../../core/utils/platform_info.dart';
 
 String _audioFadeShapeLabel(AudioFadeShape shape) {
   return switch (shape) {
@@ -1358,9 +1359,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       case EditorShortcutCommand.export:
         _showExportDialog();
       case EditorShortcutCommand.importMedia:
-        unawaited(
-          Platform.isWindows ? _importMediaPool() : _pickOverlayMedia(),
-        );
+        unawaited(isDesktopPlatform ? _importMediaPool() : _pickOverlayMedia());
       case EditorShortcutCommand.selectAll:
         _executeTimelineCommand(TimelineEditorCommand.selectAll);
       case EditorShortcutCommand.copySelection:
@@ -1675,7 +1674,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     final editorState = ref.watch(editorProvider);
     final isLandscape =
         MediaQuery.of(context).orientation == Orientation.landscape;
-    final isWindowsDesktop = defaultTargetPlatform == TargetPlatform.windows;
+    final isDesktop = isDesktopPlatform;
     final selectedClip = _selectedClipFromState(editorState);
 
     ref.listen(subtitleProvider, (prev, next) {
@@ -1708,7 +1707,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
         absorbing: _isLeaving,
         child: Focus(
           key: const ValueKey('editor_keyboard_shortcut_focus'),
-          autofocus: isWindowsDesktop,
+          autofocus: isDesktop,
           onKeyEvent: _handleEditorKeyEvent,
           child: Scaffold(
             key: _scaffoldKey,
@@ -1720,7 +1719,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
             appBar: _isPreviewFullscreen ? null : _buildEditorToolbar(context),
             body: _isPreviewFullscreen
                 ? _buildFullscreenPreview()
-                : isWindowsDesktop
+                : isDesktop
                 ? _buildDesktopWorkspace(context, selectedClip)
                 : isLandscape
                 ? _buildLandscape(context, selectedClip)
@@ -2003,7 +2002,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
         ],
       ),
       actions: [
-        if (defaultTargetPlatform == TargetPlatform.windows && !phoneToolbar)
+        if (isDesktopPlatform && !phoneToolbar)
           IconButton(
             key: const ValueKey('editor_keyboard_shortcuts_button'),
             tooltip: 'Keyboard shortcuts (?)',
@@ -3545,9 +3544,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
 
     if (Platform.isAndroid || Platform.isIOS) {
       final Directory baseDir = Platform.isAndroid
-          ? (await getExternalStorageDirectory() ??
-                await getApplicationDocumentsDirectory())
-          : await getApplicationDocumentsDirectory();
+          ? (await getExternalStorageDirectory() ?? await appDataDirectory())
+          : await appDataDirectory();
 
       final exportDir = Directory(
         path.join(baseDir.path, 'CaptionCraft', 'exports'),
@@ -3568,7 +3566,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
 
     // Some Android storage providers return content:// URIs; fallback to app export dir.
     if (picked.startsWith('content://')) {
-      final fallbackDir = await getApplicationDocumentsDirectory();
+      final fallbackDir = await appDataDirectory();
       final exportDir = Directory(path.join(fallbackDir.path, 'exports'));
       if (!await exportDir.exists()) {
         await exportDir.create(recursive: true);
@@ -8423,7 +8421,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
           videoPath: widget.project.videoPath,
           targetAspectRatio: _selectedAspectRatioValue,
           isFullscreen: true,
-          desktopMode: defaultTargetPlatform == TargetPlatform.windows,
+          desktopMode: isDesktopPlatform,
           onFullscreenToggle: () => _setPreviewFullscreen(false),
           onRelinkRequested: _relinkClipSource,
         ),

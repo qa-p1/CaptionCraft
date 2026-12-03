@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
+import 'platform_info.dart';
 
 typedef RemoteMediaDownloadProgress =
     void Function(int receivedBytes, int totalBytes);
@@ -32,8 +32,7 @@ class RemoteMediaImportService {
   }) async {
     final uri = _validatedDownloadUri(url);
 
-    final documents =
-        documentsDirectoryOverride ?? await getApplicationDocumentsDirectory();
+    final documents = documentsDirectoryOverride ?? await appDataDirectory();
     final mediaDirectory = Directory(
       p.join(documents.path, 'CaptionCraft', 'media'),
     );

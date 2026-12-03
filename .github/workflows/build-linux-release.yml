@@ -1,0 +1,148 @@
+name: Build Linux release
+
+on:
+  push:
+    branches:
+      - "release-readiness-*"
+    paths:
+      - "lib/**"
+      - "linux/**"
+      - "test/**"
+      - "assets/**"
+      - "pubspec.yaml"
+      - "pubspec.lock"
+      - ".github/workflows/build-linux-release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-linux:
+    name: Flutter 3.41.2 / Linux x64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update -q
+          # GTK runner, libsecret (API key vault), json-glib (ffmpeg-kit
+          # plugin), libmpv (video preview via media_kit), Xvfb (smoke test).
+          sudo apt-get install -y -q --no-install-recommends \
+            clang cmake ninja-build pkg-config \
+            libgtk-3-dev liblzma-dev libstdc++-12-dev \
+            libsecret-1-dev libjson-glib-dev libmpv-dev \
+            xvfb xauth
+
+      - name: Install pinned Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: "3.41.2"
+          channel: stable
+          cache: true
+
+      - name: Enable Linux desktop
+        run: flutter config --enable-linux-desktop
+
+      - name: Restore locked Dart packages
+        run: flutter pub get --enforce-lockfile
+
+      - name: Resolve release identity
+        run: |
+          build_version="$(sed -nE 's/^\s*version:\s*([0-9]+\.[0-9]+\.[0-9]+\+[0-9]+)\s*$/\1/p' pubspec.yaml)"
+          if [ -z "$build_version" ]; then
+            echo "pubspec.yaml does not contain one valid release version." >&2
+            exit 1
+          fi
+          echo "CAPTIONCRAFT_BUILD_VERSION=$build_version" >> "$GITHUB_ENV"
+          echo "CAPTIONCRAFT_RELEASE_VERSION=v${build_version%%+*}" >> "$GITHUB_ENV"
+
+      - name: Analyze source
+        run: flutter analyze --no-pub
+
+      - name: Build Linux release
+        run: flutter build linux --release
+
+      - name: Verify release bundle
+        run: |
+          bundle=build/linux/x64/release/bundle
+          for required in \
+            "$bundle/caption_craft" \
+            "$bundle/lib/libapp.so" \
+            "$bundle/lib/libflutter_linux_gtk.so" \
+            "$bundle/lib/libffmpegkit.so" \
+            "$bundle/data/icudtl.dat"; do
+            if [ ! -e "$required" ]; then
+              echo "Linux release runtime is incomplete: $required is missing." >&2
+              exit 1
+            fi
+          done
+          test -d "$bundle/data/flutter_assets"
+          # Every bundled library must resolve against the bundle plus the
+          # documented system packages (GTK, libsecret, libmpv).
+          missing="$(LD_LIBRARY_PATH="$bundle/lib" ldd "$bundle/caption_craft" "$bundle"/lib/*.so | grep 'not found' || true)"
+          if [ -n "$missing" ]; then
+            echo "Unresolved libraries:" >&2
+            echo "$missing" >&2
+            exit 1
+          fi
+          cat > "$bundle/BUILD-INFO.json" <<EOF
+          {"release":"$CAPTIONCRAFT_RELEASE_VERSION","build":"$CAPTIONCRAFT_BUILD_VERSION","commit":"$GITHUB_SHA","platform":"linux-x64"}
+          EOF
+
+      - name: Smoke-test Linux executable startup
+        run: |
+          bundle="$(pwd)/build/linux/x64/release/bundle"
+          export HOME="$(mktemp -d)"
+          xvfb-run -a -s "-screen 0 1360x860x24" bash -c '
+            "'"$bundle"'/caption_craft" > startup.log 2>&1 &
+            pid=$!
+            sleep 15
+            if ! kill -0 "$pid" 2>/dev/null; then
+              echo "CaptionCraft exited during the startup smoke test." >&2
+              cat startup.log >&2
+              exit 1
+            fi
+            kill "$pid"
+          '
+          # The local project library must resolve on a bare desktop
+          # (no xdg-user-dirs): the app keeps data in XDG data home.
+          test -d "$HOME/.local/share/com.captioncraft.caption_craft" || {
+            echo "App data directory was not created." >&2
+            exit 1
+          }
+
+      - name: Package Linux release with checksum
+        run: |
+          name="CaptionCraft-$CAPTIONCRAFT_RELEASE_VERSION-Linux-x64"
+          cp -a build/linux/x64/release/bundle "$name"
+          cat > "$name/README.txt" <<'EOF'
+          CaptionCraft for Linux (x86_64)
+
+          Runtime packages (Debian/Ubuntu names):
+            sudo apt install libgtk-3-0 libsecret-1-0 libjson-glib-1.0-0 libmpv2
+
+          Run:  ./caption_craft
+          Projects are stored in ~/.local/share/com.captioncraft.caption_craft
+          EOF
+          tar -czf "$name.tar.gz" "$name"
+          sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+
+      - name: Upload Linux release
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: CaptionCraft-${{ env.CAPTIONCRAFT_RELEASE_VERSION }}-Linux-x64
+          path: |
+            CaptionCraft-${{ env.CAPTIONCRAFT_RELEASE_VERSION }}-Linux-x64.tar.gz
+            CaptionCraft-${{ env.CAPTIONCRAFT_RELEASE_VERSION }}-Linux-x64.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

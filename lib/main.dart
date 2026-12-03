@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app.dart';
 import 'core/utils/desktop_window_close_service.dart';
 import 'firebase_options.dart';
+import 'core/utils/platform_info.dart';
+import 'package:video_player_media_kit/video_player_media_kit.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -18,12 +20,15 @@ void main() async {
     ..maximumSize = 180
     ..maximumSizeBytes = 64 * 1024 * 1024;
 
+  // Linux has no first-party video_player backend; media_kit (libmpv)
+  // provides one. Other platforms keep their native players.
+  VideoPlayerMediaKit.ensureInitialized(linux: true);
+
   var launchMode = CaptionCraftLaunchMode.cloud;
-  if (!kIsWeb &&
-      defaultTargetPlatform == TargetPlatform.windows &&
+  if (isDesktopPlatform &&
       !DefaultFirebaseOptions.isConfiguredForCurrentPlatform) {
     // This repository has no provisioned Firebase desktop application. Run a
-    // truthful local-first editor on Windows instead of crashing at startup or
+    // truthful local-first editor on desktop instead of crashing at startup or
     // inventing credentials from another platform.
     launchMode = CaptionCraftLaunchMode.localDesktop;
   } else {

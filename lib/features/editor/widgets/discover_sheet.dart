@@ -55,7 +55,8 @@ class _DiscoverSheetState extends ConsumerState<DiscoverSheet> {
 
   bool get _browserSupported =>
       widget.browserSupportedOverride ??
-      !Platform.isWindows ||
+      // flutter_inappwebview has no Windows build here and no Linux backend.
+      !(Platform.isWindows || Platform.isLinux) ||
           widget.browserSurfaceBuilder != null ||
           widget.browserControllerOverride != null;
 

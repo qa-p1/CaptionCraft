@@ -7,12 +7,12 @@ import 'package:dio/dio.dart';
 import 'package:mime/mime.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../features/editor/models/discover_models.dart';
 import 'instagram_download_service.dart';
 import 'youtube_download_service.dart';
+import 'platform_info.dart';
 
 typedef DiscoverCatalogWriter =
     Future<void> Function(File catalog, String snapshot);
@@ -75,7 +75,7 @@ class DiscoverDownloadManager implements DiscoverDownloadFacade {
        _instagramService = instagramService ?? InstagramDownloadService(),
        _storageDirectoryOverride = storageDirectory,
        _documentsDirectoryProvider =
-           documentsDirectoryProvider ?? getApplicationDocumentsDirectory,
+           documentsDirectoryProvider ?? appDataDirectory,
        _clock = clock ?? DateTime.now,
        _idGenerator = idGenerator ?? const Uuid().v4,
        _fileOpener = fileOpener ?? _openWithPlatform,

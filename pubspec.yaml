@@ -84,6 +84,8 @@
     archive: ^4.0.9
     serious_python: 0.9.5
     record: ^6.2.1
+    video_player_media_kit: ^2.0.0
+    media_kit_libs_linux: ^1.2.1
 
   dev_dependencies:
     flutter_test:

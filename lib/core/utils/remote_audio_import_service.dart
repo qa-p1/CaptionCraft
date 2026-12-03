@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
+import 'platform_info.dart';
 
 typedef RemoteAudioDownloadProgress =
     void Function(int receivedBytes, int totalBytes);
@@ -44,8 +44,7 @@ class RemoteAudioImportService {
       suggestedFileName: suggestedFileName,
       uri: uri,
     );
-    final documents =
-        documentsDirectoryOverride ?? await getApplicationDocumentsDirectory();
+    final documents = documentsDirectoryOverride ?? await appDataDirectory();
     final mediaDirectory = Directory(
       p.join(documents.path, 'CaptionCraft', 'media'),
     );

@@ -2,11 +2,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import '../../features/editor/models/subtitle_entry.dart';
 import '../../features/editor/models/subtitle_style_model.dart';
 import '../../features/editor/models/timeline_models.dart';
+import '../../core/utils/platform_info.dart';
 
 /// Project data model — represents a subtitling project.
 class Project {
@@ -545,7 +545,7 @@ class ProjectLocalStorage {
   /// its recovery log. Keeping both stores on the same root also lets tests
   /// isolate every write without invoking a platform plugin.
   static Future<Directory> get applicationDocumentsDirectory async =>
-      _documentsDirectoryOverride ?? await getApplicationDocumentsDirectory();
+      _documentsDirectoryOverride ?? await appDataDirectory();
 
   static Future<String> get _projectsDir async {
     final appDir = await applicationDocumentsDirectory;

@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:gal/gal.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path/path.dart' as path;
-import 'package:path_provider/path_provider.dart';
 import 'package:video_player/video_player.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/desktop_window_close_service.dart';
@@ -15,6 +14,7 @@ import '../../editor/models/export_settings.dart';
 import '../../editor/models/subtitle_entry.dart';
 import '../../editor/models/subtitle_style_model.dart';
 import '../../editor/models/timeline_models.dart';
+import '../../../core/utils/platform_info.dart';
 
 class ExportVideoScreen extends StatefulWidget {
   final Project project;
@@ -118,7 +118,7 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
     try {
       var outputPath = widget.destinationPath;
       if (outputPath == null) {
-        final documentsDir = await getApplicationDocumentsDirectory();
+        final documentsDir = await appDataDirectory();
         final exportDirectory = Directory(
           path.join(documentsDir.path, 'CaptionCraft', 'Exports'),
         );

@@ -30,6 +30,7 @@ import '../../editor/models/timeline_models.dart';
 import '../../editor/services/media_pool_service.dart';
 import '../../editor/screens/editor_screen.dart';
 import '../../profile/screens/profile_screen.dart';
+import '../../../core/utils/platform_info.dart';
 
 enum _ProjectSort { recent, name, duration }
 
@@ -176,7 +177,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   /// Projects created on this phone before signing in stay under the local
   /// owner. Offer to move them into the account instead of hiding them.
   Future<void> _findGuestProjects(int requestId) async {
-    if (Platform.isWindows) return;
+    if (isDesktopPlatform) return;
     try {
       final guestProjects = await ProjectLocalStorage.loadProjects(
         ownerUid: localDesktopOwnerUid,
@@ -1301,6 +1302,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final modeLabel = _isLocalDesktopMode
         ? (Platform.isWindows
               ? 'WINDOWS · LOCAL ONLY'
+              : Platform.isLinux
+              ? 'LINUX · LOCAL ONLY'
               : Platform.isAndroid || Platform.isIOS
               ? 'OFFLINE · THIS DEVICE'
               : 'DESKTOP · LOCAL ONLY')

@@ -22,7 +22,8 @@ class DesktopWindowCloseService {
   static void initialize() {
     if (_initialized ||
         kIsWeb ||
-        defaultTargetPlatform != TargetPlatform.windows) {
+        (defaultTargetPlatform != TargetPlatform.windows &&
+            defaultTargetPlatform != TargetPlatform.linux)) {
       return;
     }
     _initialized = true;
