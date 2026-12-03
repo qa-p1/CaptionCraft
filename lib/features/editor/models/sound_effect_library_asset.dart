@@ -7,6 +7,19 @@ enum SoundEffectLibraryProvider { openverse }
 /// commercially usable without silently introducing incompatible terms.
 enum OpenverseLicenseFilter { allUsable, publicDomain, attribution }
 
+/// Openverse audio categories the editor exposes as separate libraries.
+enum OpenverseAudioCategory {
+  soundEffect('sound_effect', 'sound effect', 'sound effects'),
+  music('music', 'track', 'music');
+
+  const OpenverseAudioCategory(this.apiValue, this.noun, this.pluralNoun);
+
+  /// Value of Openverse's `category` query parameter.
+  final String apiValue;
+  final String noun;
+  final String pluralNoun;
+}
+
 /// A provider-neutral online sound-effect result that can be previewed and
 /// explicitly imported into an editor project.
 class SoundEffectLibraryAsset {

@@ -11,6 +11,7 @@ import '../models/asset_pack_models.dart';
 import '../models/timeline_models.dart';
 import '../widgets/asset_pack_facade.dart';
 import 'editor_provider.dart';
+import '../../../core/utils/user_facing_error.dart';
 
 typedef AssetPackProtectedPathsLoader = Future<Set<String>> Function();
 
@@ -877,19 +878,8 @@ class AssetPackManager extends StateNotifier<AssetPackManagerState> {
     }
   }
 
-  static String _errorText(Object error) {
-    final text = error
-        .toString()
-        .replaceFirst(
-          RegExp(
-            r'^(?:Exception|AssetPackException|Bad state|Invalid argument|FormatException):\s*',
-          ),
-          '',
-        )
-        .trim();
-    if (text.isEmpty) return 'The asset pack operation failed.';
-    return text.length <= 300 ? text : '${text.substring(0, 297)}...';
-  }
+  static String _errorText(Object error) =>
+      userFacingError(error, fallback: 'The asset pack operation failed.');
 
   @override
   void dispose() {

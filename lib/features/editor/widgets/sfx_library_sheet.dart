@@ -15,6 +15,7 @@ import '../models/sound_effect_library_asset.dart';
 import '../providers/asset_pack_provider.dart';
 import 'asset_pack_download_panel.dart';
 import 'resizable_editor_sheet.dart';
+import '../../../core/utils/user_facing_error.dart';
 
 export 'asset_pack_facade.dart' show AssetPackFacade, AssetPackServiceFacade;
 
@@ -23,6 +24,18 @@ typedef OpenverseSfxSearchCallback =
       String query,
       OpenverseLicenseFilter filter,
     );
+
+/// Starting points for the music library; tapping one runs that search.
+const List<String> kMusicMoodSuggestions = [
+  'Upbeat',
+  'Lofi',
+  'Cinematic',
+  'Acoustic',
+  'Electronic',
+  'Piano',
+  'Hip hop',
+  'Ambient',
+];
 
 typedef OnlineSoundEffectSelected =
     Future<void> Function(SoundEffectLibraryAsset asset);
@@ -60,6 +73,10 @@ class SfxLibrarySheet extends ConsumerStatefulWidget {
   final PackSoundEffectPreview? onPackAssetPreview;
   final StopSoundEffectPreview? onStopPreview;
 
+  /// Which Openverse catalog this sheet browses. The music library has no
+  /// on-device pack, so it shows only the online destination.
+  final OpenverseAudioCategory category;
+
   const SfxLibrarySheet({
     super.key,
     required this.onOnlineAssetSelected,
@@ -71,7 +88,10 @@ class SfxLibrarySheet extends ConsumerStatefulWidget {
     this.onOnlineAssetPreview,
     this.onPackAssetPreview,
     this.onStopPreview,
+    this.category = OpenverseAudioCategory.soundEffect,
   });
+
+  bool get isMusic => category == OpenverseAudioCategory.music;
 
   @override
   ConsumerState<SfxLibrarySheet> createState() => _SfxLibrarySheetState();
@@ -105,10 +125,9 @@ class _SfxLibrarySheetState extends ConsumerState<SfxLibrarySheet> {
   bool _handlingPreviewFailure = false;
   String? _actionError;
 
-  static const List<SfxLibraryDestination> _visibleDestinations = [
-    SfxLibraryDestination.openverse,
-    SfxLibraryDestination.local,
-  ];
+  List<SfxLibraryDestination> get _visibleDestinations => widget.isMusic
+      ? const [SfxLibraryDestination.openverse]
+      : const [SfxLibraryDestination.openverse, SfxLibraryDestination.local];
 
   @override
   void initState() {
@@ -143,9 +162,13 @@ class _SfxLibrarySheetState extends ConsumerState<SfxLibrarySheet> {
       ),
     );
     return ResizableEditorSheet(
-      title: 'Sound effects',
-      subtitle: 'Openverse and verified on-demand SFX packs',
-      icon: Icons.graphic_eq_rounded,
+      title: widget.isMusic ? 'Music' : 'Sound effects',
+      subtitle: widget.isMusic
+          ? 'Openverse tracks cleared for reuse, credited automatically'
+          : 'Openverse and verified on-demand SFX packs',
+      icon: widget.isMusic
+          ? Icons.library_music_rounded
+          : Icons.graphic_eq_rounded,
       initialHeightFactor: 0.78,
       minHeightFactor: 0.52,
       maxHeightFactor: 0.92,
@@ -331,7 +354,9 @@ class _SfxLibrarySheetState extends ConsumerState<SfxLibrarySheet> {
                   onChanged: (_) => setState(() {}),
                   onSubmitted: (_) => unawaited(_submitOpenverseSearch()),
                   decoration: InputDecoration(
-                    hintText: 'Search sound effects',
+                    hintText: widget.isMusic
+                        ? 'Search music by mood or genre'
+                        : 'Search sound effects',
                     prefixIcon: const Icon(Icons.search_rounded, size: 20),
                     suffixIcon: _onlineSearchController.text.isEmpty
                         ? null
@@ -527,6 +552,7 @@ class _SfxLibrarySheetState extends ConsumerState<SfxLibrarySheet> {
           ? await (_openverseService ??= OpenverseSfxService()).search(
               query: query,
               filter: requestedFilter,
+              category: widget.category,
               cancelToken: cancelToken,
             )
           : await callback(query, requestedFilter);
@@ -583,6 +609,30 @@ class _SfxLibrarySheetState extends ConsumerState<SfxLibrarySheet> {
       );
     }
     if (!_hasSubmittedSearch) {
+      if (widget.isMusic) {
+        return _messagePanel(
+          key: const ValueKey('sfx-library-online-ready'),
+          icon: Icons.library_music_rounded,
+          message:
+              'Pick a mood or search for a genre. Nothing is fetched until you choose.',
+          action: Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final mood in kMusicMoodSuggestions)
+                ActionChip(
+                  key: ValueKey('music-mood-$mood'),
+                  label: Text(mood),
+                  onPressed: () {
+                    _onlineSearchController.text = mood.toLowerCase();
+                    unawaited(_submitOpenverseSearch());
+                  },
+                ),
+            ],
+          ),
+        );
+      }
       return _messagePanel(
         key: const ValueKey('sfx-library-online-ready'),
         icon: Icons.graphic_eq_rounded,
@@ -594,7 +644,7 @@ class _SfxLibrarySheetState extends ConsumerState<SfxLibrarySheet> {
       return _messagePanel(
         key: const ValueKey('sfx-library-online-empty'),
         icon: Icons.search_off_rounded,
-        message: 'No reusable sound effects match this search.',
+        message: 'No reusable ${widget.category.pluralNoun} match this search.',
       );
     }
 
@@ -1541,15 +1591,7 @@ class _SfxLibrarySheetState extends ConsumerState<SfxLibrarySheet> {
         normalized.contains('too many requests');
   }
 
-  String _friendlyError(Object error) {
-    return error
-        .toString()
-        .replaceFirst(
-          RegExp(r'^(Exception|StateError|AssetPackException):\s*'),
-          '',
-        )
-        .trim();
-  }
+  String _friendlyError(Object error) => userFacingError(error);
 
   Uri? _safeExternalUri(String? value) {
     if (value == null || value.trim().isEmpty) return null;

@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'core/utils/app_preferences.dart';
 import 'core/constants/app_mode_constants.dart';
 import 'core/theme/app_theme.dart';
 import 'core/utils/firebase_service.dart';
@@ -23,35 +26,36 @@ class CaptionCraftApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (launchMode == CaptionCraftLaunchMode.startupFailure) {
-      return MaterialApp(
-        title: 'CaptionCraft',
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.darkTheme,
-        home: const _AppStartupErrorScreen(),
-      );
+      return _app(const _AppStartupErrorScreen());
     }
     if (launchMode == CaptionCraftLaunchMode.localDesktop) {
-      ApiKeys.selectOwner(localDesktopOwnerUid, cloud: false);
-      return MaterialApp(
-        title: 'CaptionCraft',
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.darkTheme,
-        home: const HomeScreen(localOwnerUid: localDesktopOwnerUid),
-      );
+      return _app(const _LocalHome());
     }
 
     final authState = ref.watch(authStateProvider);
+    final guestMode = ref.watch(guestModeProvider);
+    // Signing in ends guest mode, so a later sign-out returns to the sign-in
+    // screen instead of silently reopening the on-device library.
+    ref.listen(authStateProvider, (_, next) {
+      if (next.valueOrNull != null && ref.read(guestModeProvider) == true) {
+        unawaited(ref.read(guestModeProvider.notifier).set(false));
+      }
+    });
 
-    return MaterialApp(
-      title: 'CaptionCraft',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.darkTheme,
-      home: authState.when(
+    Widget signedOut() {
+      if (guestMode == null) return const _AppBootScreen();
+      if (guestMode) {
+        return const _LocalHome(key: ValueKey('guest-home'), guest: true);
+      }
+      ApiKeys.selectOwner(null);
+      return const LoginScreen();
+    }
+
+    return _app(
+      authState.when(
         data: (user) {
-          ApiKeys.selectOwner(user?.uid);
-          if (user == null) {
-            return const LoginScreen();
-          }
+          if (user == null) return signedOut();
+          ApiKeys.selectOwner(user.uid);
           return HomeScreen(key: ValueKey(user.uid));
         },
         loading: () => const _AppBootScreen(),
@@ -63,6 +67,9 @@ class CaptionCraftApp extends ConsumerWidget {
             ApiKeys.selectOwner(uid);
             return HomeScreen(key: ValueKey(uid));
           }
+          if (guestMode == true) {
+            return const _LocalHome(key: ValueKey('guest-home'), guest: true);
+          }
           return _AppAuthErrorScreen(
             message: error.toString(),
             onRetry: () => ref.invalidate(authStateProvider),
@@ -71,6 +78,27 @@ class CaptionCraftApp extends ConsumerWidget {
       ),
     );
   }
+
+  static Widget _app(Widget home) => MaterialApp(
+    title: 'CaptionCraft',
+    debugShowCheckedModeBanner: false,
+    theme: AppTheme.darkTheme,
+    home: home,
+  );
+}
+
+/// The on-device library used by Windows builds, guests who skipped sign-in,
+/// and anyone continuing offline after account services failed to start.
+class _LocalHome extends StatelessWidget {
+  const _LocalHome({super.key, this.guest = false});
+
+  final bool guest;
+
+  @override
+  Widget build(BuildContext context) {
+    ApiKeys.selectOwner(localDesktopOwnerUid, cloud: false);
+    return HomeScreen(localOwnerUid: localDesktopOwnerUid, isGuest: guest);
+  }
 }
 
 class _AppStartupErrorScreen extends StatelessWidget {
@@ -78,6 +106,9 @@ class _AppStartupErrorScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    void continueOffline() => Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(builder: (_) => const _LocalHome()),
+    );
     return Scaffold(
       backgroundColor: kBackground,
       body: SafeArea(
@@ -89,18 +120,24 @@ class _AppStartupErrorScreen extends StatelessWidget {
               child: AppPanel(
                 elevated: true,
                 padding: EdgeInsets.zero,
-                child: const Column(
+                child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Padding(
+                    const Padding(
                       padding: EdgeInsets.only(top: 24),
                       child: CaptionCraftMark(size: 42, radius: 11),
                     ),
                     AppEmptyState(
                       icon: Icons.cloud_off_rounded,
-                      title: 'CaptionCraft could not start securely',
+                      title: 'Account services are unavailable',
                       message:
-                          'Account services could not be initialized. Close and reopen the app. If this continues, install the latest build or contact support.',
+                          'Sign-in and cloud backup could not start. You can keep editing on this device; projects stay here until account services work again.',
+                      action: FilledButton.icon(
+                        key: const ValueKey('startup_continue_offline'),
+                        onPressed: continueOffline,
+                        icon: const Icon(Icons.edit_note_rounded, size: 18),
+                        label: const Text('Continue offline'),
+                      ),
                     ),
                   ],
                 ),
@@ -199,7 +236,8 @@ class _AppBootScreen extends StatelessWidget {
                   'OPENING YOUR CUT',
                   style: TextStyle(
                     color: kTextSecondary,
-                    fontSize: 8,
+                    fontFamily: kMonoFontFamily,
+                    fontSize: 10,
                     fontWeight: FontWeight.w900,
                     letterSpacing: 1.45,
                   ),

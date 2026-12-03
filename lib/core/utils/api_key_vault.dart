@@ -7,7 +7,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 enum ApiService {
-  groq('Groq', 'Automatic captions', 'https://console.groq.com/keys'),
+  groq(
+    'Groq',
+    'Captions, translation and voices',
+    'https://console.groq.com/keys',
+  ),
   giphy(
     'GIPHY',
     'GIFs and stickers',

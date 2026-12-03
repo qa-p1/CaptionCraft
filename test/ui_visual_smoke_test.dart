@@ -16,8 +16,6 @@ import 'package:caption_craft/features/editor/providers/editor_provider.dart';
 import 'package:caption_craft/features/editor/screens/editor_screen.dart';
 import 'package:caption_craft/features/home/screens/home_screen.dart';
 import 'package:caption_craft/features/home/screens/processing_screen.dart';
-import 'package:caption_craft/features/quota/providers/quota_provider.dart';
-import 'package:caption_craft/features/quota/screens/quota_exhausted_screen.dart';
 import 'package:caption_craft/shared/models/processing_state.dart';
 import 'package:caption_craft/shared/models/project_model.dart';
 import 'package:flutter/material.dart';
@@ -83,7 +81,8 @@ void main() {
 
     expect(find.text('The timeline\nis yours.'), findsOneWidget);
     expect(find.text('Welcome back to the cut.'), findsOneWidget);
-    expect(find.text('Enter studio'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Sign in'), findsOneWidget);
+    expect(find.text('Use without an account'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -91,7 +90,8 @@ void main() {
     await pumpLogin(tester, size: const Size(390, 844));
 
     expect(find.text('Welcome back to the cut.'), findsOneWidget);
-    expect(find.text('Enter studio'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Sign in'), findsOneWidget);
+    expect(find.text('Use without an account'), findsOneWidget);
     expect(find.byType(TextFormField), findsNWidgets(2));
     expect(tester.takeException(), isNull);
   });
@@ -126,9 +126,10 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 500));
 
-    expect(find.text('Make the cut. Own the frame.'), findsOneWidget);
+    expect(find.text('New project'), findsOneWidget);
+    expect(find.text('CONTINUE EDITING'), findsOneWidget);
     expect(find.text('Projects'), findsOneWidget);
-    expect(find.text('Summer launch'), findsOneWidget);
+    expect(find.text('Summer launch'), findsWidgets);
     expect(find.text('City stories'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
@@ -228,39 +229,6 @@ void main() {
     expect(find.text('Segment 3 of 5'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
-
-  testWidgets('quota limit is honest and keeps editing available', (
-    tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(390, 844));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [quotaProvider.overrideWith((ref) => _TestQuotaNotifier())],
-        child: MaterialApp(
-          debugShowCheckedModeBanner: false,
-          theme: AppTheme.darkTheme,
-          home: const QuotaExhaustedScreen(),
-        ),
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 300));
-
-    expect(
-      find.text('Automatic transcription\nlimit reached.'),
-      findsOneWidget,
-    );
-    expect(find.text('Continue editing'), findsOneWidget);
-    expect(find.text('Full video export'), findsOneWidget);
-    expect(find.text('Upgrade'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-}
-
-class _TestQuotaNotifier extends QuotaNotifier {
-  _TestQuotaNotifier() {
-    state = const QuotaState(runsUsed: 3, maxRuns: 3, isLoading: false);
-  }
 }
 
 List<Project> _sampleProjects() {

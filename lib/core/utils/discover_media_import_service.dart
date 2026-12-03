@@ -8,11 +8,11 @@ import 'package:ffmpeg_kit_flutter_new/return_code.dart';
 import 'package:ffmpeg_kit_flutter_new/statistics.dart';
 import 'package:mime/mime.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../features/editor/models/discover_models.dart';
 import '../../features/editor/models/timeline_models.dart';
+import 'platform_info.dart';
 
 enum DiscoverTranscodeKind { imageToPng, videoToMp4, audioToM4a }
 
@@ -348,9 +348,7 @@ class DiscoverMediaImportService {
     File? partial;
     File? destination;
     try {
-      final documents =
-          _documentsDirectoryOverride ??
-          await getApplicationDocumentsDirectory();
+      final documents = _documentsDirectoryOverride ?? await appDataDirectory();
       final managedDownloads =
           _managedDownloadsDirectoryOverride ??
           Directory(

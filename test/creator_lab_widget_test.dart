@@ -19,10 +19,9 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await _pumpLab(tester);
 
-    expect(find.text('Creator Lab'), findsOneWidget);
-    expect(find.textContaining('Offline workflow tools'), findsOneWidget);
-    expect(find.text('REVIEW & RECOMMENDED'), findsOneWidget);
-    expect(find.text('RECOMMENDED NOW'), findsOneWidget);
+    expect(find.text('Caption Lab'), findsOneWidget);
+    expect(find.textContaining('captions'), findsWidgets);
+    expect(find.text('Suggested for this track'), findsOneWidget);
     expect(find.text('Smart Line Balance'), findsOneWidget);
     expect(find.text('Reading-Speed Retimer'), findsOneWidget);
     expect(find.text('Estimated Word Timing'), findsOneWidget);
@@ -203,7 +202,7 @@ void main() {
     expect(container.read(playbackProvider).seekRequestId, greaterThan(0));
   });
 
-  testWidgets('Teleprompter Stage remains usable on a phone', (tester) async {
+  testWidgets('Teleprompter remains usable on a phone', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
@@ -230,14 +229,16 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Teleprompter Stage'), findsOneWidget);
+    expect(find.text('Teleprompter'), findsOneWidget);
     expect(find.text('Rehearse'), findsOneWidget);
     await tester.tap(find.text('Rehearse'));
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('Pause'), findsOneWidget);
-    await tester.tap(find.byTooltip('Mirror for glass rig'));
+    final mirror = find.byKey(const ValueKey('teleprompter_mirror'));
+    expect(tester.widget<FilterChip>(mirror).selected, isFalse);
+    await tester.tap(mirror);
     await tester.pump();
-    expect(find.byTooltip('Disable mirror'), findsOneWidget);
+    expect(tester.widget<FilterChip>(mirror).selected, isTrue);
     expect(tester.takeException(), isNull);
   });
 }

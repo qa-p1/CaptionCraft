@@ -7,14 +7,18 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/constants/asset_pack_constants.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/api_key_vault.dart';
+import '../../../core/utils/api_service_error.dart';
 import '../../../core/utils/giphy_service.dart';
 import '../../../core/utils/pexels_service.dart';
 import '../../../core/utils/pixabay_service.dart';
 import '../models/asset_pack_models.dart';
 import '../models/element_library_asset.dart';
 import '../providers/asset_pack_provider.dart';
+import '../../settings/screens/api_settings_screen.dart';
 import 'asset_pack_download_panel.dart';
 import 'resizable_editor_sheet.dart';
+import '../../../core/utils/user_facing_error.dart';
 
 export 'asset_pack_facade.dart' show AssetPackFacade, AssetPackServiceFacade;
 
@@ -41,6 +45,9 @@ typedef PackElementAssetSelected =
 
 typedef ExternalUrlLauncher = Future<bool> Function(Uri uri);
 
+/// Opens the screen where API keys are added. Completes when it closes.
+typedef OpenConnectedServices = Future<void> Function(BuildContext context);
+
 enum ElementLibraryDestination {
   giphy,
   pexels,
@@ -61,6 +68,7 @@ class ElementLibrarySheet extends ConsumerStatefulWidget {
   final PexelsSearchCallback? pexelsSearch;
   final PixabaySearchCallback? pixabaySearch;
   final ExternalUrlLauncher? externalUrlLauncher;
+  final OpenConnectedServices? openConnectedServices;
   final ElementLibraryDestination initialDestination;
   final Duration searchDebounce;
   final String title;
@@ -78,6 +86,7 @@ class ElementLibrarySheet extends ConsumerStatefulWidget {
     this.pexelsSearch,
     this.pixabaySearch,
     this.externalUrlLauncher,
+    this.openConnectedServices,
     this.initialDestination = ElementLibraryDestination.giphy,
     this.searchDebounce = const Duration(milliseconds: 300),
     this.title = 'Elements',
@@ -110,6 +119,9 @@ class _ElementLibrarySheetState extends ConsumerState<ElementLibrarySheet> {
   List<ElementLibraryAsset> _onlineResults = const [];
   bool _onlineLoading = false;
   String? _onlineError;
+
+  /// Set when the current provider has no API key yet.
+  String? _missingKeyProvider;
 
   String? _selectedCategoryId;
 
@@ -336,6 +348,7 @@ class _ElementLibrarySheetState extends ConsumerState<ElementLibrarySheet> {
       _destination = next;
       _onlineResults = const [];
       _onlineError = null;
+      _missingKeyProvider = null;
       _onlineLoading = false;
       _selectedCategoryId = null;
       _packSearchController.clear();
@@ -622,6 +635,7 @@ class _ElementLibrarySheetState extends ConsumerState<ElementLibrarySheet> {
     setState(() {
       _onlineLoading = true;
       _onlineError = null;
+      _missingKeyProvider = null;
       _selectionError = null;
     });
 
@@ -654,6 +668,9 @@ class _ElementLibrarySheetState extends ConsumerState<ElementLibrarySheet> {
         _onlineResults = const [];
         _onlineLoading = false;
         _onlineError = _friendlyError(error);
+        _missingKeyProvider = error is MissingApiKeyError
+            ? error.provider
+            : null;
       });
     }
   }
@@ -735,6 +752,26 @@ class _ElementLibrarySheetState extends ConsumerState<ElementLibrarySheet> {
               style: TextStyle(color: kTextSecondary),
             ),
           ],
+        ),
+      );
+    }
+    final missingKey = _missingKeyProvider;
+    if (missingKey != null) {
+      return _messagePanel(
+        key: const ValueKey('element-library-missing-key'),
+        icon: Icons.key_rounded,
+        title: 'Connect $missingKey',
+        message: switch (_destination) {
+          ElementLibraryDestination.giphy =>
+            'Add a free GIPHY API key to browse stickers and GIFs.',
+          _ =>
+            'Add a free $missingKey API key to browse stock photos and videos.',
+        },
+        action: FilledButton.icon(
+          key: ValueKey('element-library-add-key-${_destination.name}'),
+          onPressed: () => unawaited(_addMissingKey()),
+          icon: const Icon(Icons.add_rounded, size: 18),
+          label: Text('Add $missingKey key'),
         ),
       );
     }
@@ -1396,10 +1433,37 @@ class _ElementLibrarySheetState extends ConsumerState<ElementLibrarySheet> {
     );
   }
 
+  Future<void> _addMissingKey() async {
+    final open = widget.openConnectedServices;
+    if (open != null) {
+      await open(context);
+    } else {
+      final vault = ApiKeys.active;
+      if (vault == null) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Sign in to add API keys in Account → Connected services.',
+            ),
+          ),
+        );
+        return;
+      }
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ApiSettingsScreen(vault: vault),
+        ),
+      );
+    }
+    if (!mounted) return;
+    await _loadOnlineResults();
+  }
+
   Widget _messagePanel({
     required Key key,
     required IconData icon,
     required String message,
+    String? title,
     Widget? action,
   }) {
     return Center(
@@ -1411,13 +1475,25 @@ class _ElementLibrarySheetState extends ConsumerState<ElementLibrarySheet> {
           children: [
             Icon(icon, color: kTextSecondary, size: 34),
             const SizedBox(height: 10),
+            if (title != null) ...[
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: kTextPrimary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 6),
+            ],
             Text(
               message,
               textAlign: TextAlign.center,
               style: const TextStyle(
                 color: kTextSecondary,
-                fontSize: 12,
-                height: 1.35,
+                fontSize: 13,
+                height: 1.4,
               ),
             ),
             if (action != null) ...[const SizedBox(height: 14), action],
@@ -1497,6 +1573,9 @@ class _ElementLibrarySheetState extends ConsumerState<ElementLibrarySheet> {
         color: kSuccess,
         size: 13,
       ),
+      // A background check that failed (usually offline) is not worth an
+      // alarm on the tab; the pack page explains it when opened.
+      AssetPackDownloadStatus.failed when !packState.installRequested => null,
       AssetPackDownloadStatus.failed => const Icon(
         Icons.error_rounded,
         color: kError,
@@ -1532,12 +1611,7 @@ class _ElementLibrarySheetState extends ConsumerState<ElementLibrarySheet> {
     );
   }
 
-  String _friendlyError(Object error) {
-    return error
-        .toString()
-        .replaceFirst(RegExp(r'^(Exception|AssetPackException):\s*'), '')
-        .trim();
-  }
+  String _friendlyError(Object error) => userFacingError(error);
 
   String? _assetSourceUrl(ElementLibraryAsset asset) {
     final source = asset.sourcePageUrl?.trim();

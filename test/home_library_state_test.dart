@@ -7,48 +7,50 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('Resume latest is disabled when search has no visible project', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1180, 820);
-    addTearDown(() {
-      tester.view.resetDevicePixelRatio();
-      tester.view.resetPhysicalSize();
-    });
+  testWidgets(
+    'Continue editing stays available while search filters the grid',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1180, 820);
+      addTearDown(() {
+        tester.view.resetDevicePixelRatio();
+        tester.view.resetPhysicalSize();
+      });
 
-    final project = Project(
-      id: 'visible-project',
-      ownerUid: 'account-a',
-      name: 'Visible cut',
-      videoPath: '/visible.mp4',
-      durationMs: 1000,
-    )..cacheVideoAvailability(true);
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [currentUserProvider.overrideWithValue(null)],
-        child: MaterialApp(
-          theme: AppTheme.darkTheme,
-          home: HomeScreen(initialProjects: [project]),
+      final project = Project(
+        id: 'visible-project',
+        ownerUid: 'account-a',
+        name: 'Visible cut',
+        videoPath: '/visible.mp4',
+        durationMs: 1000,
+      )..cacheVideoAvailability(true);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [currentUserProvider.overrideWithValue(null)],
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: HomeScreen(initialProjects: [project]),
+          ),
         ),
-      ),
-    );
-    await tester.pump();
+      );
+      await tester.pump();
 
-    OutlinedButton resumeButton() => tester.widget<OutlinedButton>(
-      find.ancestor(
-        of: find.text('Resume latest'),
-        matching: find.byType(OutlinedButton),
-      ),
-    );
-
-    expect(resumeButton().onPressed, isNotNull);
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Search projects'),
-      'does not exist',
-    );
-    await tester.pump();
-    expect(resumeButton().onPressed, isNull);
-    expect(tester.takeException(), isNull);
-  });
+      final continueCard = find.byKey(const ValueKey('home_continue_editing'));
+      expect(continueCard, findsOneWidget);
+      expect(
+        find.descendant(of: continueCard, matching: find.text('Visible cut')),
+        findsOneWidget,
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Search projects'),
+        'does not exist',
+      );
+      await tester.pump();
+      // Continue editing always points at the latest project; search only
+      // filters the library grid below it.
+      expect(continueCard, findsOneWidget);
+      expect(find.text('No matching cuts'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

@@ -5,7 +5,6 @@ import 'package:caption_craft/features/editor/models/subtitle_style_model.dart';
 import 'package:caption_craft/features/editor/models/timeline_models.dart';
 import 'package:caption_craft/features/editor/models/word_timing.dart';
 import 'package:caption_craft/features/editor/providers/subtitle_provider.dart';
-import 'package:caption_craft/features/quota/providers/quota_provider.dart';
 import 'package:caption_craft/shared/models/project_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -315,69 +314,6 @@ void main() {
       normalized[1].startTime - const Duration(milliseconds: 100),
     );
     expect(trimmed.words!.last.endTime, trimmed.endTime);
-  });
-
-  group('quota state serialization', () {
-    test(
-      'blocks runs while loading or when quota storage is unavailable',
-      () async {
-        expect(const QuotaState().canRun, isFalse);
-        final notifier = QuotaNotifier(
-          loadRunsUsed: () async => throw StateError('storage unavailable'),
-          consumeRun: (_) async => 1,
-        );
-        addTearDown(notifier.dispose);
-
-        await notifier.loadQuota();
-        expect(notifier.state.isLoading, isFalse);
-        expect(notifier.state.hasLoadError, isTrue);
-        expect(notifier.state.canRun, isFalse);
-        expect(await notifier.consumeRun('account-a'), isFalse);
-      },
-    );
-
-    test('serializes consumers and refuses calls after the maximum', () async {
-      var serviceCount = 1;
-      var consumeCalls = 0;
-      final notifier = QuotaNotifier(
-        loadRunsUsed: () async => serviceCount,
-        consumeRun: (_) async {
-          consumeCalls++;
-          await Future<void>.delayed(const Duration(milliseconds: 1));
-          return ++serviceCount;
-        },
-      );
-      addTearDown(notifier.dispose);
-
-      final results = await Future.wait([
-        notifier.loadQuota().then((_) => true),
-        notifier.consumeRun('account-a'),
-        notifier.consumeRun('account-a'),
-        notifier.consumeRun('account-a'),
-      ]);
-
-      expect(results, [true, true, true, false]);
-      expect(consumeCalls, 2);
-      expect(notifier.state.runsUsed, 3);
-      expect(notifier.state.canRun, isFalse);
-    });
-
-    test(
-      'stale loads and oversized responses cannot corrupt the count',
-      () async {
-        final notifier = QuotaNotifier(
-          loadRunsUsed: () async => 0,
-          consumeRun: (_) async => 99,
-        );
-        addTearDown(notifier.dispose);
-
-        await notifier.loadQuota();
-        expect(await notifier.consumeRun('account-a'), isTrue);
-        expect(notifier.state.runsUsed, 3);
-        await notifier.loadQuota();
-        expect(notifier.state.runsUsed, 3);
-      },
-    );
   });
 }
 

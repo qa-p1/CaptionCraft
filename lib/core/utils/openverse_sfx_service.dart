@@ -29,6 +29,7 @@ class OpenverseSfxService {
   Future<List<SoundEffectLibraryAsset>> search({
     required String query,
     OpenverseLicenseFilter filter = OpenverseLicenseFilter.allUsable,
+    OpenverseAudioCategory category = OpenverseAudioCategory.soundEffect,
     int page = 1,
     int limit = maximumPageSize,
     CancelToken? cancelToken,
@@ -43,6 +44,7 @@ class OpenverseSfxService {
     final cacheKey = [
       _baseUri,
       normalizedQuery.toLowerCase(),
+      category.name,
       filter.name,
       safePage,
       safeLimit,
@@ -59,7 +61,7 @@ class OpenverseSfxService {
         .replace(
           queryParameters: {
             'q': normalizedQuery,
-            'category': 'sound_effect',
+            'category': category.apiValue,
             'mature': 'false',
             'filter_dead': 'true',
             'license': _licenseCodes(filter),
@@ -76,7 +78,7 @@ class OpenverseSfxService {
     final assets = rawResults
         .map(_asMap)
         .whereType<Map<String, dynamic>>()
-        .map(_parseAsset)
+        .map((item) => _parseAsset(item, category))
         .whereType<SoundEffectLibraryAsset>()
         .where((asset) => _licenseMatchesFilter(asset.licenseCode, filter))
         .take(safeLimit)
@@ -97,7 +99,10 @@ class OpenverseSfxService {
     return cachedAssets;
   }
 
-  SoundEffectLibraryAsset? _parseAsset(Map<String, dynamic> item) {
+  SoundEffectLibraryAsset? _parseAsset(
+    Map<String, dynamic> item,
+    OpenverseAudioCategory category,
+  ) {
     final providerId = _stringValue(item['id']);
     if (providerId == null) return null;
 
@@ -107,7 +112,7 @@ class OpenverseSfxService {
     final licenseCode =
         _stringValue(item['license'])?.toLowerCase() ?? 'unknown';
     if (!allowedLicenseCodes.contains(licenseCode)) return null;
-    final title = _stringValue(item['title']) ?? 'Openverse sound effect';
+    final title = _stringValue(item['title']) ?? 'Openverse ${category.noun}';
     final creatorName = _stringValue(item['creator']);
     final licenseUrl = _webUrl(item['license_url']);
     final sourcePageUrl = _webUrl(item['foreign_landing_url']);

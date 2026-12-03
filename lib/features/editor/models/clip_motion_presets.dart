@@ -13,16 +13,44 @@ enum ClipMotionPreset {
   const ClipMotionPreset(this.label);
   final String label;
 
+  /// The one property this recipe keyframes.
+  TimelineKeyframeProperty get property => switch (this) {
+    gentlePush || pullBack || punch => TimelineKeyframeProperty.scale,
+    float => TimelineKeyframeProperty.positionY,
+    rock => TimelineKeyframeProperty.rotation,
+    sweep => TimelineKeyframeProperty.positionX,
+  };
+
+  /// The recipe [clip]'s keyframes still match exactly, if any. Editing a
+  /// recipe's keyframes by hand makes it a custom motion again.
+  static ClipMotionPreset? appliedTo(TimelineClip clip) {
+    if (clip.keyframes.isEmpty) return null;
+    for (final preset in values) {
+      final current = [
+        for (final frame in clip.keyframes)
+          if (frame.property == preset.property) frame,
+      ];
+      if (current.isEmpty) continue;
+      final expected = [
+        for (final frame in preset.apply(clip).keyframes)
+          if (frame.property == preset.property) frame,
+      ];
+      if (expected.length != current.length) continue;
+      var same = true;
+      for (var i = 0; i < expected.length && same; i++) {
+        same =
+            expected[i].time == current[i].time &&
+            (expected[i].value - current[i].value).abs() < 1e-6;
+      }
+      if (same) return preset;
+    }
+    return null;
+  }
+
   TimelineClip apply(TimelineClip clip) {
     if (!clip.supportsTransformKeyframes || clip.duration.inMicroseconds <= 0) {
       return clip;
     }
-    final property = switch (this) {
-      gentlePush || pullBack || punch => TimelineKeyframeProperty.scale,
-      float => TimelineKeyframeProperty.positionY,
-      rock => TimelineKeyframeProperty.rotation,
-      sweep => TimelineKeyframeProperty.positionX,
-    };
     final base = switch (property) {
       TimelineKeyframeProperty.scale => clip.transform.scale,
       TimelineKeyframeProperty.positionY => clip.transform.offsetY,

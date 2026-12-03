@@ -330,6 +330,42 @@ void main() {
         throwsArgumentError,
       );
     });
+
+    test('music searches use the music category and their own cache', () async {
+      final server = await _OpenverseServer.start({
+        'results': [
+          {
+            'id': 'song-1',
+            'url': 'https://media.example.test/song.mp3',
+            'filetype': 'mp3',
+            'duration': 92000,
+            'license': 'cc0',
+          },
+        ],
+      });
+      addTearDown(server.close);
+      final service = OpenverseSfxService(baseUrl: server.baseUri.toString());
+
+      final music = await service.search(
+        query: 'lofi',
+        category: OpenverseAudioCategory.music,
+      );
+      // Same words in the SFX catalog must not be answered from the music
+      // cache entry.
+      await service.search(query: 'lofi');
+
+      expect(server.requests, hasLength(2));
+      expect(
+        server.requests.first.queryParameters,
+        containsPair('category', 'music'),
+      );
+      expect(
+        server.requests.last.queryParameters,
+        containsPair('category', 'sound_effect'),
+      );
+      expect(music.single.title, 'Openverse track');
+      expect(music.single.duration, const Duration(seconds: 92));
+    });
   });
 }
 

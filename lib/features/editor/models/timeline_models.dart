@@ -449,6 +449,24 @@ class TimelineKeyframe {
   }
 }
 
+/// How dragging a clip edge (or, for [slide], a clip body) edits the timeline.
+enum TimelineTrimMode {
+  /// Changes only the dragged clip; gaps open or close next to it.
+  standard,
+
+  /// Later clips on the track, and on sync-locked tracks, follow the edit so
+  /// no gap opens and nothing overlaps.
+  ripple,
+
+  /// Moves the cut between two touching clips: one gets longer, the other
+  /// shorter, and the total length stays the same.
+  roll,
+
+  /// Moves a clip between its touching neighbours, which give or take the
+  /// difference. The clip keeps its length and content.
+  slide,
+}
+
 class TimelineWorkspaceSettings {
   final int frameRate;
   final bool loopPlayback;
@@ -462,6 +480,7 @@ class TimelineWorkspaceSettings {
   final Duration? workAreaEnd;
   final TimelineSnapSettings snapping;
   final PreviewMediaQuality previewMediaQuality;
+  final TimelineTrimMode trimMode;
 
   const TimelineWorkspaceSettings({
     this.frameRate = 30,
@@ -476,6 +495,7 @@ class TimelineWorkspaceSettings {
     this.workAreaEnd,
     this.snapping = const TimelineSnapSettings(),
     this.previewMediaQuality = PreviewMediaQuality.auto,
+    this.trimMode = TimelineTrimMode.standard,
   });
 
   TimelineWorkspaceSettings copyWith({
@@ -491,6 +511,7 @@ class TimelineWorkspaceSettings {
     Duration? workAreaEnd,
     TimelineSnapSettings? snapping,
     PreviewMediaQuality? previewMediaQuality,
+    TimelineTrimMode? trimMode,
     bool clearWorkAreaStart = false,
     bool clearWorkAreaEnd = false,
   }) {
@@ -509,6 +530,7 @@ class TimelineWorkspaceSettings {
       workAreaEnd: clearWorkAreaEnd ? null : (workAreaEnd ?? this.workAreaEnd),
       snapping: snapping ?? this.snapping,
       previewMediaQuality: previewMediaQuality ?? this.previewMediaQuality,
+      trimMode: trimMode ?? this.trimMode,
     );
   }
 
@@ -559,6 +581,7 @@ class TimelineWorkspaceSettings {
       'workAreaEndMs': normalizedWorkAreaEnd?.inMilliseconds,
       'snapping': snapping.toJson(),
       'previewMediaQuality': previewMediaQuality.name,
+      'trimMode': trimMode.name,
     };
   }
 
@@ -586,6 +609,10 @@ class TimelineWorkspaceSettings {
       previewMediaQuality: PreviewMediaQuality.values.firstWhere(
         (quality) => quality.name == json['previewMediaQuality'],
         orElse: () => PreviewMediaQuality.auto,
+      ),
+      trimMode: TimelineTrimMode.values.firstWhere(
+        (mode) => mode.name == json['trimMode'],
+        orElse: () => TimelineTrimMode.standard,
       ),
     );
   }
@@ -2283,6 +2310,9 @@ class TimelineTrack {
   final double audioGain;
   final double audioPan;
   final String? audioBusId;
+
+  /// Whether ripple edits on other tracks move this track's later clips too,
+  /// keeping it in sync. On by default, as in most editors.
   final bool syncLocked;
   final EditorEffectStack effectStack;
   final List<TimelineClip> clips;
@@ -2301,7 +2331,7 @@ class TimelineTrack {
     this.audioGain = 1,
     this.audioPan = 0,
     this.audioBusId,
-    this.syncLocked = false,
+    this.syncLocked = true,
     this.effectStack = const EditorEffectStack(),
     List<TimelineClip>? clips,
   }) : id = id ?? const Uuid().v4(),
@@ -2363,7 +2393,7 @@ class TimelineTrack {
       'audioGain': audioGain.clamp(0.0, 2.0),
       'audioPan': audioPan.clamp(-1.0, 1.0),
       'audioBusId': audioBusId,
-      'syncLocked': syncLocked,
+      'syncLock': syncLocked,
       'effectStack': effectStack.toJson(),
       'clips': clips.map((clip) => clip.toJson()).toList(),
     };
@@ -2401,7 +2431,9 @@ class TimelineTrack {
           .clamp(-1.0, 1.0)
           .toDouble(),
       audioBusId: json['audioBusId'] as String?,
-      syncLocked: json['syncLocked'] as bool? ?? false,
+      // Older builds wrote `syncLocked: false` for every track without ever
+      // reading it, so that key carries no choice; only `syncLock` does.
+      syncLocked: json['syncLock'] as bool? ?? true,
       effectStack: EditorEffectStack.fromJson(json['effectStack']),
       clips: _timelineModelsFromJson(json['clips'], TimelineClip.fromJson),
     );

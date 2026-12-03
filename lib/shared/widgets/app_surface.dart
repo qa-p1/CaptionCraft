@@ -310,7 +310,7 @@ class AppStatusPill extends StatelessWidget {
               label.toUpperCase(),
               style: TextStyle(
                 color: color,
-                fontSize: 8.5,
+                fontSize: 9.5,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.75,
               ),

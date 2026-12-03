@@ -1,6 +1,7 @@
 import 'package:caption_craft/features/editor/models/subtitle_style_model.dart';
 import 'package:caption_craft/features/editor/widgets/text_clip_editor_sheet.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -136,6 +137,70 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('applied preset is marked and custom colours apply', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    final controller = TextEditingController(text: 'Hi');
+    final focusNode = FocusNode();
+    addTearDown(controller.dispose);
+    addTearDown(focusNode.dispose);
+    var style = const SubtitleStyleModel(position: SubtitlePosition.center);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: TextClipEditorSheet(
+              title: 'Add text',
+              controller: controller,
+              focusNode: focusNode,
+              initialStyle: style,
+              onTextChanged: (_) {},
+              onStyleChanged: (next) => style = next,
+              onDone: () {},
+              onCancel: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 250));
+
+    SemanticsNode card(String name) =>
+        tester.getSemantics(find.byKey(ValueKey('text_editor_preset_$name')));
+    final handle = tester.ensureSemantics();
+    expect(card('Neon Tech'), isNot(isSemantics(isSelected: true)));
+    await tester.tap(
+      find.byKey(const ValueKey('text_editor_preset_Neon Tech')),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(card('Neon Tech'), isSemantics(isSelected: true));
+    expect(card('Clean Title'), isNot(isSemantics(isSelected: true)));
+    handle.dispose();
+
+    await tester.tap(find.byKey(const ValueKey('text_editor_tab_style')));
+    await tester.pump(const Duration(milliseconds: 200));
+    final custom = find.byKey(const ValueKey('text_editor_text_color_custom'));
+    await tester.ensureVisible(custom);
+    await tester.tap(custom);
+    await tester.pumpAndSettle();
+    expect(find.text('Text colour'), findsWidgets);
+    await tester.tap(find.widgetWithText(FilledButton, 'Apply'));
+    await tester.pumpAndSettle();
+    expect(
+      style.fontFamily,
+      textClipStylePresets
+          .firstWhere((preset) => preset.name == 'Neon Tech')
+          .style
+          .fontFamily,
+      reason: 'Picking a colour keeps the rest of the look.',
+    );
+  });
 
   test('style can explicitly return from an animation to static', () {
     const animated = SubtitleStyleModel(

@@ -213,4 +213,49 @@ void main() {
     );
     expect(generations, 0);
   });
+
+  test('the FFmpeg command renders a real waveform PNG', () async {
+    final directory = await Directory.systemTemp.createTemp('cc-wave-');
+    addTearDown(() => directory.delete(recursive: true));
+    final source = '${directory.path}/av.mp4';
+    final ProcessResult made;
+    try {
+      // A clip with both picture and sound, like a phone recording.
+      made = await Process.run('ffmpeg', [
+        '-v',
+        'error',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'testsrc=size=160x90:rate=10:duration=2',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=440:duration=2',
+        '-shortest',
+        source,
+      ]);
+    } on ProcessException {
+      markTestSkipped('FFmpeg is unavailable.');
+      return;
+    }
+    expect(made.exitCode, 0, reason: made.stderr.toString());
+    final output = '${directory.path}/wave.png';
+    final result = await Process.run('ffmpeg', [
+      '-v',
+      'error',
+      ...TimelineWaveformCache.ffmpegArguments(
+        sourcePath: source,
+        outputPath: output,
+        sourceStart: const Duration(milliseconds: 250),
+        sourceDuration: const Duration(seconds: 1),
+        audioStreamIndex: 0,
+        width: 320,
+        height: 48,
+      ),
+    ]);
+    expect(result.exitCode, 0, reason: result.stderr.toString());
+    expect(File(output).lengthSync(), greaterThan(0));
+  });
 }

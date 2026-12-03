@@ -68,14 +68,13 @@ void main() {
     addTearDown(container.dispose);
     await _pumpPanel(tester, container, entryIds: const {'caption'});
 
-    final header = find.text('Text Color');
-    await tester.scrollUntilVisible(header, 200);
-    final headerRect = tester.getRect(header);
-    await tester.tapAt(Offset(headerRect.center.dx, headerRect.bottom + 20));
+    final custom = find.byKey(const ValueKey('caption_text_color_custom'));
+    await tester.scrollUntilVisible(custom, 200);
+    await tester.tap(custom);
     await tester.pumpAndSettle();
 
     expect(find.byType(ColorPicker), findsOneWidget);
-    await tester.tap(find.widgetWithText(TextButton, 'Apply'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Apply'));
     await tester.pumpAndSettle();
 
     final state = container.read(subtitleProvider);
@@ -94,12 +93,9 @@ void main() {
       container.read(subtitleProvider),
       'caption',
     ).styleOverride;
-    final colorHeader = find.text('Text Color');
-    await tester.scrollUntilVisible(colorHeader, 200);
-    final colorHeaderRect = tester.getRect(colorHeader);
-    await tester.tapAt(
-      Offset(colorHeaderRect.center.dx, colorHeaderRect.bottom + 20),
-    );
+    final custom = find.byKey(const ValueKey('caption_text_color_custom'));
+    await tester.scrollUntilVisible(custom, 200);
+    await tester.tap(custom);
     await tester.pumpAndSettle();
     expect(find.byType(ColorPicker), findsOneWidget);
 
@@ -113,7 +109,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.textContaining('track is locked'), findsOneWidget);
-    await tester.tap(find.widgetWithText(TextButton, 'Apply'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Apply'));
     await tester.pumpAndSettle();
     expect(
       _entry(
@@ -308,6 +304,40 @@ void main() {
             word.endTime <= second.endTime,
       ),
       isTrue,
+    );
+  });
+
+  testWidgets('swatches and looks apply in one tap to the scoped cue', (
+    tester,
+  ) async {
+    final container = _projectContainer();
+    addTearDown(container.dispose);
+    await _pumpPanel(tester, container, entryIds: const {'caption'});
+
+    final yellow = find.byKey(const ValueKey('caption_text_color_ffffe14d'));
+    await tester.scrollUntilVisible(yellow, 200);
+    await tester.tap(yellow);
+    await tester.pumpAndSettle();
+    var state = container.read(subtitleProvider);
+    expect(
+      _entry(state, 'caption').styleOverride?.textColor.toARGB32(),
+      0xFFFFE14D,
+    );
+    expect(state.globalStyle.textColor, Colors.white);
+
+    tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position
+        .jumpTo(0);
+    final look = find.byKey(const ValueKey('caption_look_Highlight Reel'));
+    await tester.scrollUntilVisible(look, 200);
+    await tester.tap(look);
+    await tester.pumpAndSettle();
+    state = container.read(subtitleProvider);
+    expect(_entry(state, 'caption').styleOverride?.fontFamily, 'Poppins');
+    expect(
+      _entry(state, 'caption').styleOverride?.backgroundType,
+      SubtitleBackground.semiTransparentBox,
     );
   });
 }

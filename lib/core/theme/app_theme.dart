@@ -19,6 +19,9 @@ const Color kWarning = Color(0xFFF3C35A);
 const Color kError = Color(0xFFFF6B68);
 const Color kInfo = Color(0xFF72C7EA);
 
+const String kFontFamily = 'Inter';
+const String kMonoFontFamily = 'Space Mono';
+
 const double kRadiusSmall = 8;
 const double kRadiusMedium = 12;
 const double kRadiusLarge = 16;
@@ -36,68 +39,80 @@ class AppTheme {
         )
         .copyWith(
           displayLarge: const TextStyle(
+            fontFamily: kFontFamily,
             fontSize: 48,
             height: 1.02,
             fontWeight: FontWeight.w800,
             letterSpacing: -1.8,
           ),
           displayMedium: const TextStyle(
+            fontFamily: kFontFamily,
             fontSize: 38,
             height: 1.05,
             fontWeight: FontWeight.w800,
             letterSpacing: -1.25,
           ),
           headlineLarge: const TextStyle(
+            fontFamily: kFontFamily,
             fontSize: 30,
             height: 1.1,
             fontWeight: FontWeight.w800,
             letterSpacing: -0.8,
           ),
           headlineMedium: const TextStyle(
+            fontFamily: kFontFamily,
             fontSize: 24,
             height: 1.15,
             fontWeight: FontWeight.w800,
             letterSpacing: -0.55,
           ),
           titleLarge: const TextStyle(
+            fontFamily: kFontFamily,
             fontSize: 19,
             height: 1.2,
             fontWeight: FontWeight.w700,
             letterSpacing: -0.3,
           ),
           titleMedium: const TextStyle(
+            fontFamily: kFontFamily,
             fontSize: 15,
             height: 1.25,
             fontWeight: FontWeight.w700,
             letterSpacing: -0.1,
           ),
           bodyLarge: const TextStyle(
+            fontFamily: kFontFamily,
             fontSize: 15,
             height: 1.45,
             fontWeight: FontWeight.w400,
           ),
           bodyMedium: const TextStyle(
+            fontFamily: kFontFamily,
             fontSize: 13,
             height: 1.4,
             fontWeight: FontWeight.w400,
           ),
           bodySmall: const TextStyle(
+            fontFamily: kFontFamily,
             color: kTextSecondary,
             fontSize: 11.5,
             height: 1.35,
             fontWeight: FontWeight.w400,
           ),
           labelLarge: const TextStyle(
+            fontFamily: kFontFamily,
             fontSize: 13,
             fontWeight: FontWeight.w700,
             letterSpacing: -0.05,
           ),
           labelMedium: const TextStyle(
+            fontFamily: kFontFamily,
             fontSize: 11,
             fontWeight: FontWeight.w600,
             letterSpacing: 0.1,
           ),
           labelSmall: const TextStyle(
+            fontFamily: kFontFamily,
             color: kTextSecondary,
             fontSize: 9.5,
             fontWeight: FontWeight.w700,
@@ -175,9 +190,18 @@ class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: kSurfaceElevated,
-        hintStyle: TextStyle(color: kTextSecondary, fontSize: 14),
-        labelStyle: TextStyle(color: kTextSecondary, fontSize: 13),
+        hintStyle: TextStyle(
+          fontFamily: kFontFamily,
+          color: kTextSecondary,
+          fontSize: 14,
+        ),
+        labelStyle: TextStyle(
+          fontFamily: kFontFamily,
+          color: kTextSecondary,
+          fontSize: 13,
+        ),
         floatingLabelStyle: TextStyle(
+          fontFamily: kFontFamily,
           color: kAccent,
           fontSize: 13,
           fontWeight: FontWeight.w600,
@@ -217,7 +241,11 @@ class AppTheme {
             borderRadius: BorderRadius.circular(kRadiusMedium),
           ),
           minimumSize: const Size(48, 46),
-          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+          textStyle: const TextStyle(
+            fontFamily: kFontFamily,
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+          ),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
@@ -229,7 +257,10 @@ class AppTheme {
             borderRadius: BorderRadius.circular(kRadiusMedium),
           ),
           minimumSize: const Size(48, 44),
-          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+          textStyle: const TextStyle(
+            fontFamily: kFontFamily,
+            fontWeight: FontWeight.w700,
+          ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -241,7 +272,10 @@ class AppTheme {
             borderRadius: BorderRadius.circular(kRadiusMedium),
           ),
           minimumSize: const Size(48, 44),
-          textStyle: const TextStyle(fontWeight: FontWeight.w600),
+          textStyle: const TextStyle(
+            fontFamily: kFontFamily,
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
@@ -251,7 +285,11 @@ class AppTheme {
             borderRadius: BorderRadius.circular(kRadiusSmall),
           ),
           minimumSize: const Size(40, 40),
-          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+          textStyle: const TextStyle(
+            fontFamily: kFontFamily,
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+          ),
         ),
       ),
       iconButtonTheme: IconButtonThemeData(
@@ -264,6 +302,30 @@ class AppTheme {
           ),
         ),
       ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          backgroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected)
+                ? kAccent.withValues(alpha: 0.16)
+                : Colors.transparent,
+          ),
+          foregroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.disabled)
+                ? kTextSecondary.withValues(alpha: 0.5)
+                : states.contains(WidgetState.selected)
+                ? kAccent
+                : kTextPrimary,
+          ),
+          side: const WidgetStatePropertyAll(BorderSide(color: kBorder)),
+          textStyle: const WidgetStatePropertyAll(
+            TextStyle(
+              fontFamily: kFontFamily,
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ),
       chipTheme: ChipThemeData(
         backgroundColor: kSurfaceElevated,
         selectedColor: kAccent.withValues(alpha: 0.15),
@@ -273,11 +335,13 @@ class AppTheme {
           borderRadius: BorderRadius.circular(kRadiusSmall),
         ),
         labelStyle: TextStyle(
+          fontFamily: kFontFamily,
           color: kTextSecondary,
           fontSize: 12,
           fontWeight: FontWeight.w600,
         ),
         secondaryLabelStyle: TextStyle(
+          fontFamily: kFontFamily,
           color: kAccent,
           fontSize: 12,
           fontWeight: FontWeight.w800,
@@ -337,8 +401,13 @@ class AppTheme {
         labelColor: kTextPrimary,
         unselectedLabelColor: kTextSecondary,
         indicatorSize: TabBarIndicatorSize.label,
-        labelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+        labelStyle: TextStyle(
+          fontFamily: kFontFamily,
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+        ),
         unselectedLabelStyle: TextStyle(
+          fontFamily: kFontFamily,
           fontSize: 12,
           fontWeight: FontWeight.w600,
         ),
@@ -359,6 +428,7 @@ class AppTheme {
         ),
         labelTextStyle: WidgetStateProperty.resolveWith(
           (states) => TextStyle(
+            fontFamily: kFontFamily,
             color: states.contains(WidgetState.selected)
                 ? kTextPrimary
                 : kTextSecondary,
@@ -405,7 +475,11 @@ class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: kSurfaceHigh,
-        contentTextStyle: TextStyle(color: kTextPrimary, fontSize: 13),
+        contentTextStyle: TextStyle(
+          fontFamily: kFontFamily,
+          color: kTextPrimary,
+          fontSize: 13,
+        ),
         actionTextColor: kAccentSecondary,
         elevation: 12,
         shape: RoundedRectangleBorder(
@@ -424,12 +498,14 @@ class AppTheme {
           side: const BorderSide(color: kBorder),
         ),
         titleTextStyle: const TextStyle(
+          fontFamily: kFontFamily,
           color: kTextPrimary,
           fontSize: 18,
           fontWeight: FontWeight.w800,
           letterSpacing: -0.3,
         ),
         contentTextStyle: const TextStyle(
+          fontFamily: kFontFamily,
           color: kTextSecondary,
           fontSize: 13,
           height: 1.45,
@@ -444,9 +520,13 @@ class AppTheme {
           borderRadius: BorderRadius.circular(kRadiusMedium),
           side: const BorderSide(color: kBorder),
         ),
-        textStyle: const TextStyle(color: kTextPrimary, fontSize: 13),
+        textStyle: const TextStyle(
+          fontFamily: kFontFamily,
+          color: kTextPrimary,
+          fontSize: 13,
+        ),
         labelTextStyle: const WidgetStatePropertyAll(
-          TextStyle(color: kTextPrimary, fontSize: 13),
+          TextStyle(fontFamily: kFontFamily, color: kTextPrimary, fontSize: 13),
         ),
       ),
       tooltipTheme: TooltipThemeData(
@@ -455,7 +535,11 @@ class AppTheme {
           borderRadius: BorderRadius.circular(8),
           border: Border.all(color: kBorderStrong),
         ),
-        textStyle: const TextStyle(color: kTextPrimary, fontSize: 11),
+        textStyle: const TextStyle(
+          fontFamily: kFontFamily,
+          color: kTextPrimary,
+          fontSize: 11,
+        ),
         waitDuration: const Duration(milliseconds: 450),
       ),
       progressIndicatorTheme: const ProgressIndicatorThemeData(

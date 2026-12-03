@@ -5,6 +5,7 @@ import '../../../core/utils/caption_font_service.dart';
 import '../models/subtitle_entry.dart';
 import '../models/subtitle_style_model.dart';
 import 'animated_subtitle_overlay.dart';
+import 'color_swatches.dart';
 import 'resizable_editor_sheet.dart';
 
 /// A ready-to-use title treatment. Presets intentionally use only bundled
@@ -208,6 +209,32 @@ class _TextClipEditorSheetState extends State<TextClipEditorSheet>
     _updateStyle(next, replay: true);
   }
 
+  /// Whether the clip currently looks like [preset] (position aside).
+  bool _matchesPreset(TextClipStylePreset preset) {
+    final look = preset.style;
+    return _style.fontFamily == look.fontFamily &&
+        _style.isBold == look.isBold &&
+        _style.isItalic == look.isItalic &&
+        _style.isAllCaps == look.isAllCaps &&
+        _style.textColor.toARGB32() == look.textColor.toARGB32() &&
+        _style.backgroundType == look.backgroundType &&
+        _style.animationPreset == look.animationPreset;
+  }
+
+  Future<void> _pickCustomColour({required bool text}) async {
+    final picked = await showColourPickerDialog(
+      context,
+      title: text ? 'Text colour' : 'Background colour',
+      initial: text ? _style.textColor : _style.backgroundColor,
+    );
+    if (picked == null || !mounted) return;
+    _updateStyle(
+      text
+          ? _style.copyWith(textColor: picked)
+          : _style.copyWith(backgroundColor: picked),
+    );
+  }
+
   void _replayPreview() {
     _previewController.stop();
     if (_style.animationPreset == null ||
@@ -228,7 +255,6 @@ class _TextClipEditorSheetState extends State<TextClipEditorSheet>
     return ResizableEditorSheet(
       key: const ValueKey('text_clip_editor_sheet'),
       title: widget.title,
-      subtitle: 'Edit live while the canvas stays visible',
       icon: Icons.title_rounded,
       initialHeightFactor: 0.66,
       minHeightFactor: 0.48,
@@ -240,11 +266,17 @@ class _TextClipEditorSheetState extends State<TextClipEditorSheet>
         children: [
           TextButton(
             key: const ValueKey('text_editor_cancel'),
+            style: TextButton.styleFrom(foregroundColor: kTextSecondary),
             onPressed: widget.onCancel,
             child: const Text('Cancel'),
           ),
-          TextButton(
+          const SizedBox(width: 4),
+          FilledButton(
             key: const ValueKey('text_editor_done'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(72, 38),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+            ),
             onPressed: widget.onDone,
             child: const Text('Done'),
           ),
@@ -255,7 +287,7 @@ class _TextClipEditorSheetState extends State<TextClipEditorSheet>
           final compact = constraints.maxHeight < 280;
           return Column(
             children: [
-              _buildSamplePreview(height: compact ? 80 : 104),
+              _buildSamplePreview(height: compact ? 80 : 92),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
                 child: TextField(
@@ -367,21 +399,22 @@ class _TextClipEditorSheetState extends State<TextClipEditorSheet>
                 ),
               ),
             ),
-            Positioned(
-              right: 6,
-              top: 5,
-              child: Material(
-                color: Colors.black.withValues(alpha: 0.32),
-                shape: const CircleBorder(),
-                child: IconButton(
-                  key: const ValueKey('text_editor_replay_preview'),
-                  tooltip: 'Replay text animation',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: _replayPreview,
-                  icon: const Icon(Icons.replay_rounded, size: 18),
+            if (_style.animationPreset != null)
+              Positioned(
+                right: 6,
+                top: 5,
+                child: Material(
+                  color: Colors.black.withValues(alpha: 0.32),
+                  shape: const CircleBorder(),
+                  child: IconButton(
+                    key: const ValueKey('text_editor_replay_preview'),
+                    tooltip: 'Replay text animation',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _replayPreview,
+                    icon: const Icon(Icons.replay_rounded, size: 18),
+                  ),
                 ),
               ),
-            ),
           ],
         ),
       ),
@@ -446,6 +479,7 @@ class _TextClipEditorSheetState extends State<TextClipEditorSheet>
                   width: width,
                   child: _TextPresetCard(
                     preset: preset,
+                    selected: _matchesPreset(preset),
                     onTap: () => _applyPreset(preset),
                   ),
                 ),
@@ -525,8 +559,8 @@ class _TextClipEditorSheetState extends State<TextClipEditorSheet>
                     _updateStyle(_style.copyWith(isItalic: !_style.isItalic)),
               ),
               _FormatButton(
-                icon: Icons.text_increase_rounded,
-                label: 'Caps',
+                icon: Icons.abc_rounded,
+                label: 'All caps',
                 selected: _style.isAllCaps,
                 onTap: () =>
                     _updateStyle(_style.copyWith(isAllCaps: !_style.isAllCaps)),
@@ -569,7 +603,7 @@ class _TextClipEditorSheetState extends State<TextClipEditorSheet>
                   textAlign: TextAlign.end,
                   style: const TextStyle(
                     color: kTextPrimary,
-                    fontSize: 12,
+                    fontSize: 12.5,
                     fontFeatures: [FontFeature.tabularFigures()],
                   ),
                 ),
@@ -577,14 +611,14 @@ class _TextClipEditorSheetState extends State<TextClipEditorSheet>
             ],
           ),
           const SizedBox(height: 5),
-          const _ControlLabel('Text color'),
+          const _ControlLabel('Text colour'),
           const SizedBox(height: 8),
-          _ColorRow(
-            colors: _textColors,
-            selected: _style.textColor,
+          ColorSwatches(
             keyPrefix: 'text_editor_text_color',
-            onSelected: (color) =>
-                _updateStyle(_style.copyWith(textColor: color)),
+            selected: _style.textColor,
+            colors: _textColors,
+            onPick: (color) => _updateStyle(_style.copyWith(textColor: color)),
+            onCustom: () => _pickCustomColour(text: true),
           ),
           const SizedBox(height: 15),
           const _ControlLabel('Background'),
@@ -610,24 +644,40 @@ class _TextClipEditorSheetState extends State<TextClipEditorSheet>
           ),
           if (_style.backgroundType != SubtitleBackground.none &&
               _style.backgroundType != SubtitleBackground.outlineShadow) ...[
-            const SizedBox(height: 12),
-            _ColorRow(
-              colors: _backgroundColors,
-              selected: _style.backgroundColor,
+            const SizedBox(height: 15),
+            const _ControlLabel('Background colour'),
+            const SizedBox(height: 8),
+            ColorSwatches(
               keyPrefix: 'text_editor_background_color',
-              onSelected: (color) =>
+              selected: _style.backgroundColor,
+              colors: _backgroundColors,
+              onPick: (color) =>
                   _updateStyle(_style.copyWith(backgroundColor: color)),
+              onCustom: () => _pickCustomColour(text: false),
             ),
+            const SizedBox(height: 8),
             Row(
               children: [
                 const _ControlLabel('Opacity'),
                 Expanded(
                   child: Slider(
-                    value: _style.backgroundOpacity,
+                    value: _style.backgroundOpacity.clamp(0.15, 1),
                     min: 0.15,
                     max: 1,
                     onChanged: (value) =>
                         _updateStyle(_style.copyWith(backgroundOpacity: value)),
+                  ),
+                ),
+                SizedBox(
+                  width: 40,
+                  child: Text(
+                    '${(_style.backgroundOpacity * 100).round()}%',
+                    textAlign: TextAlign.end,
+                    style: const TextStyle(
+                      color: kTextPrimary,
+                      fontSize: 12.5,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
                   ),
                 ),
               ],
@@ -645,29 +695,28 @@ class _TextClipEditorSheetState extends State<TextClipEditorSheet>
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final width = (constraints.maxWidth - 10) / 2;
+          final columns = (constraints.maxWidth / 150).floor().clamp(2, 5);
+          final width = (constraints.maxWidth - 10 * (columns - 1)) / columns;
           return Wrap(
             spacing: 10,
             runSpacing: 10,
             children: [
-              SizedBox(
-                width: width,
-                child: _StaticAnimationCard(
-                  selected: _style.animationPreset == null,
-                  onTap: () => _updateStyle(
-                    _style.copyWith(clearAnimationPreset: true),
-                    replay: true,
-                  ),
-                ),
-              ),
-              for (final preset in SubtitleAnimationPreset.values)
+              for (final preset in <SubtitleAnimationPreset?>[
+                null,
+                ...SubtitleAnimationPreset.values,
+              ])
                 SizedBox(
                   width: width,
                   child: AnimationPresetCard(
+                    key: ValueKey(
+                      'text_editor_animation_${preset?.name ?? 'static'}',
+                    ),
                     preset: preset,
                     isSelected: _style.animationPreset == preset,
                     onTap: () => _updateStyle(
-                      _style.copyWith(animationPreset: preset),
+                      preset == null
+                          ? _style.copyWith(clearAnimationPreset: true)
+                          : _style.copyWith(animationPreset: preset),
                       replay: true,
                     ),
                   ),
@@ -719,7 +768,7 @@ class _PanelButton extends StatelessWidget {
                 label,
                 style: TextStyle(
                   color: selected ? kAccent : kTextSecondary,
-                  fontSize: 12,
+                  fontSize: 13,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -733,89 +782,120 @@ class _PanelButton extends StatelessWidget {
 
 class _TextPresetCard extends StatelessWidget {
   final TextClipStylePreset preset;
+  final bool selected;
   final VoidCallback onTap;
 
-  const _TextPresetCard({required this.preset, required this.onTap});
+  const _TextPresetCard({
+    required this.preset,
+    required this.selected,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
     final style = preset.style;
-    return InkWell(
-      key: ValueKey('text_editor_preset_${preset.name}'),
-      borderRadius: BorderRadius.circular(13),
-      onTap: onTap,
-      child: Container(
-        height: 92,
-        padding: const EdgeInsets.all(11),
-        decoration: BoxDecoration(
-          color: kSurfaceElevated,
-          borderRadius: BorderRadius.circular(13),
-          border: Border.all(color: kBorder),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color:
-                        style.backgroundType ==
-                            SubtitleBackground.semiTransparentBox
-                        ? style.backgroundColor.withValues(
-                            alpha: style.backgroundOpacity,
-                          )
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(5),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 5,
-                      vertical: 2,
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '${preset.name}: ${preset.description}',
+      excludeSemantics: true,
+      child: InkWell(
+        key: ValueKey('text_editor_preset_${preset.name}'),
+        borderRadius: BorderRadius.circular(13),
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          height: 100,
+          padding: const EdgeInsets.all(11),
+          decoration: BoxDecoration(
+            color: selected
+                ? kAccent.withValues(alpha: 0.12)
+                : kSurfaceElevated,
+            borderRadius: BorderRadius.circular(13),
+            border: Border.all(
+              color: selected ? kAccent : kBorder,
+              width: selected ? 1.5 : 1,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color:
+                          style.backgroundType ==
+                              SubtitleBackground.semiTransparentBox
+                          ? style.backgroundColor.withValues(
+                              alpha: style.backgroundOpacity,
+                            )
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(5),
                     ),
-                    child: Text(
-                      style.isAllCaps ? 'Aa'.toUpperCase() : 'Aa',
-                      style: TextStyle(
-                        fontFamily: CaptionFontService.resolveFamily(
-                          style.fontFamily,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 2,
+                      ),
+                      child: Text(
+                        style.isAllCaps ? 'Aa'.toUpperCase() : 'Aa',
+                        style: TextStyle(
+                          fontFamily: CaptionFontService.resolveFamily(
+                            style.fontFamily,
+                          ),
+                          color: style.textColor,
+                          fontSize: 22,
+                          fontWeight: style.isBold
+                              ? FontWeight.bold
+                              : FontWeight.normal,
+                          fontStyle: style.isItalic
+                              ? FontStyle.italic
+                              : FontStyle.normal,
+                          shadows:
+                              style.backgroundType ==
+                                  SubtitleBackground.outlineShadow
+                              ? const [
+                                  Shadow(color: Colors.black, blurRadius: 4),
+                                ]
+                              : null,
                         ),
-                        color: style.textColor,
-                        fontSize: 22,
-                        fontWeight: style.isBold
-                            ? FontWeight.bold
-                            : FontWeight.normal,
-                        fontStyle: style.isItalic
-                            ? FontStyle.italic
-                            : FontStyle.normal,
-                        shadows:
-                            style.backgroundType ==
-                                SubtitleBackground.outlineShadow
-                            ? const [Shadow(color: Colors.black, blurRadius: 4)]
-                            : null,
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-            Text(
-              preset.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: kTextPrimary,
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      preset.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: selected ? kAccent : kTextPrimary,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  if (selected)
+                    const Icon(
+                      Icons.check_circle_rounded,
+                      size: 16,
+                      color: kAccent,
+                    ),
+                ],
               ),
-            ),
-            Text(
-              preset.description,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: kTextSecondary, fontSize: 10),
-            ),
-          ],
+              Text(
+                preset.description,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: kTextSecondary, fontSize: 11.5),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -879,107 +959,6 @@ class _IconFormatButton extends StatelessWidget {
   }
 }
 
-class _ColorRow extends StatelessWidget {
-  final List<Color> colors;
-  final Color selected;
-  final String keyPrefix;
-  final ValueChanged<Color> onSelected;
-
-  const _ColorRow({
-    required this.colors,
-    required this.selected,
-    required this.keyPrefix,
-    required this.onSelected,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          for (final color in colors)
-            Padding(
-              padding: const EdgeInsets.only(right: 9),
-              child: InkWell(
-                key: ValueKey(
-                  '${keyPrefix}_${color.toARGB32().toRadixString(16)}',
-                ),
-                borderRadius: BorderRadius.circular(999),
-                onTap: () => onSelected(color),
-                child: Container(
-                  width: 31,
-                  height: 31,
-                  decoration: BoxDecoration(
-                    color: color,
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: selected == color ? kAccent : kBorder,
-                      width: selected == color ? 3 : 1,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StaticAnimationCard extends StatelessWidget {
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _StaticAnimationCard({required this.selected, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      key: const ValueKey('text_editor_animation_static'),
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 120),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: selected ? kAccent.withValues(alpha: 0.15) : kSurfaceElevated,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: selected ? kAccent : kBorder,
-            width: selected ? 1.5 : 1,
-          ),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.text_fields_rounded,
-              color: selected ? kAccent : kTextSecondary,
-              size: 24,
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Static',
-              style: TextStyle(
-                color: selected ? kAccent : kTextPrimary,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 2),
-            const Text(
-              'No entrance animation',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: kTextSecondary, fontSize: 9),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _ControlLabel extends StatelessWidget {
   final String text;
 
@@ -991,9 +970,8 @@ class _ControlLabel extends StatelessWidget {
       text,
       style: const TextStyle(
         color: kTextSecondary,
-        fontSize: 11,
+        fontSize: 12.5,
         fontWeight: FontWeight.w700,
-        letterSpacing: 0.35,
       ),
     );
   }

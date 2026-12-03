@@ -65,14 +65,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Workspace',
+                  'Account',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
                 ),
                 Text(
-                  'ACCOUNT & USAGE',
+                  'SETTINGS & BACKUP',
                   style: TextStyle(
                     color: kTextSecondary,
-                    fontSize: 8,
+                    fontSize: 10,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 1.25,
                   ),
@@ -84,11 +84,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       ),
       body: Stack(
         children: [
-          const Positioned.fill(
-            child: IgnorePointer(
-              child: CustomPaint(painter: _ProfileBackdropPainter()),
-            ),
-          ),
           LayoutBuilder(
             builder: (context, constraints) {
               final wide = constraints.maxWidth >= 780;
@@ -98,7 +93,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 email: email,
                 enabled: !isBusy,
               );
-              final usage = _buildUsageCard();
               final workspace = _buildWorkspaceCard();
               final account = _buildActionCard(
                 user: user,
@@ -119,8 +113,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _buildPageHeader(displayName),
-                        const SizedBox(height: 18),
                         if (wide)
                           Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -131,31 +123,23 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                   children: [
                                     identity,
                                     const SizedBox(height: 16),
-                                    usage,
+                                    account,
                                   ],
                                 ),
                               ),
                               const SizedBox(width: 16),
                               Expanded(
                                 flex: 5,
-                                child: Column(
-                                  children: [
-                                    workspace,
-                                    const SizedBox(height: 16),
-                                    account,
-                                  ],
-                                ),
+                                child: Column(children: [workspace]),
                               ),
                             ],
                           )
                         else ...[
                           identity,
                           const SizedBox(height: 14),
-                          usage,
+                          account,
                           const SizedBox(height: 14),
                           workspace,
-                          const SizedBox(height: 14),
-                          account,
                         ],
                       ],
                     ),
@@ -166,63 +150,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildPageHeader(String displayName) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Good to see you, $displayName.',
-                style: const TextStyle(
-                  color: kTextPrimary,
-                  fontSize: 27,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: -0.75,
-                ),
-              ),
-              const SizedBox(height: 5),
-              const Text(
-                'Your editing workspace is local-first and ready to cut.',
-                style: TextStyle(
-                  color: kTextSecondary,
-                  fontSize: 13,
-                  height: 1.4,
-                ),
-              ),
-            ],
-          ),
-        ),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-          decoration: BoxDecoration(
-            color: kSuccess.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(9),
-            border: Border.all(color: kSuccess.withValues(alpha: 0.25)),
-          ),
-          child: const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.check_circle_rounded, color: kSuccess, size: 14),
-              SizedBox(width: 6),
-              Text(
-                'SIGNED IN',
-                style: TextStyle(
-                  color: kSuccess,
-                  fontSize: 9,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 1,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
     );
   }
 
@@ -237,14 +164,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            height: 76,
-            child: CustomPaint(
-              size: const Size(double.infinity, 76),
-              painter: _MiniTimelinePainter(),
-            ),
-          ),
-          const SizedBox(height: 20),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -339,24 +258,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
   }
 
-  Widget _buildUsageCard() {
-    return const _StudioCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Your services, your usage',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-          ),
-          SizedBox(height: 12),
-          Text(
-            'Connect your own Groq key in Settings for automatic captions. Your provider account controls quotas and billing. Manual captions, editing and exports require no API keys.',
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildWorkspaceCard() {
     return const _StudioCard(
       child: Column(
@@ -366,12 +267,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             children: [
               _SectionIcon(icon: Icons.storage_rounded),
               SizedBox(width: 11),
-              Text(
-                'Workspace behavior',
-                style: TextStyle(
-                  color: kTextPrimary,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
+              Expanded(
+                child: Text(
+                  'How your work is stored',
+                  style: TextStyle(
+                    color: kTextPrimary,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
             ],
@@ -700,7 +603,7 @@ class _AccountMetric extends StatelessWidget {
           label,
           style: const TextStyle(
             color: kTextSecondary,
-            fontSize: 8,
+            fontSize: 9.5,
             fontWeight: FontWeight.w900,
             letterSpacing: 1,
           ),
@@ -709,7 +612,7 @@ class _AccountMetric extends StatelessWidget {
         Text(
           value,
           style: const TextStyle(
-            fontFamily: 'monospace',
+            fontFamily: 'Space Mono',
             color: kTextPrimary,
             fontSize: 12,
             fontWeight: FontWeight.w700,
@@ -855,88 +758,4 @@ class _ActionTile extends StatelessWidget {
       onTap: enabled ? onTap : null,
     );
   }
-}
-
-class _MiniTimelinePainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final line = Paint()
-      ..color = kBorder
-      ..strokeWidth = 1;
-    for (var x = 0.0; x <= size.width; x += 34) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), line);
-    }
-    canvas.drawLine(
-      Offset(0, size.height * 0.38),
-      Offset(size.width, size.height * 0.38),
-      line,
-    );
-    canvas.drawLine(
-      Offset(0, size.height * 0.72),
-      Offset(size.width, size.height * 0.72),
-      line,
-    );
-
-    final clips = Paint()
-      ..color = kAccent.withValues(alpha: 0.3)
-      ..style = PaintingStyle.fill;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(12, 8, size.width * 0.46, 17),
-        const Radius.circular(4),
-      ),
-      clips,
-    );
-    clips.color = kAccentSecondary.withValues(alpha: 0.24);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(size.width * 0.38, 34, size.width * 0.5, 14),
-        const Radius.circular(4),
-      ),
-      clips,
-    );
-    clips.color = kInfo.withValues(alpha: 0.22);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(size.width * 0.16, 58, size.width * 0.38, 11),
-        const Radius.circular(3),
-      ),
-      clips,
-    );
-
-    final playhead = Paint()
-      ..color = kAccent
-      ..strokeWidth = 2;
-    canvas.drawLine(
-      Offset(size.width * 0.62, 0),
-      Offset(size.width * 0.62, size.height),
-      playhead,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _ProfileBackdropPainter extends CustomPainter {
-  const _ProfileBackdropPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final grid = Paint()
-      ..color = kBorder.withValues(alpha: 0.14)
-      ..strokeWidth = 1;
-    for (var x = 20.0; x < size.width; x += 64) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), grid);
-    }
-    final ember = Paint()..color = kAccent.withValues(alpha: 0.035);
-    canvas.drawCircle(
-      Offset(size.width * 0.08, size.height * 0.28),
-      size.shortestSide * 0.28,
-      ember,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

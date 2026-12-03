@@ -14,7 +14,7 @@ Only pure Python wheels enter the asset. Native CPython libraries are supplied b
 
 The bridge starts lazily on loopback with an ephemeral port and a session token. Requests only support Instagram and YouTube HTTPS URLs. Transfers send byte progress, have inactivity deadlines, enforce size limits, use isolated operation IDs, and signal cancellation to the worker. YouTube split streams are combined with the existing FFmpeg service. Instagram prefers the progressive video supplied by yt-dlp so an adaptive video-only representation does not silently discard audio.
 
-Startup fixes and verification are recorded in [Downloader startup repair](downloader-startup-fix.md).
+Startup fixes and verification are recorded in [Downloader startup repair](archive/downloader-startup-fix.md).
 
 Run transport and service regressions:
 

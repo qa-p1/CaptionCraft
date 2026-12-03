@@ -100,7 +100,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(container.read(editorProvider).selectedClipId, 'existing-cue');
       expect(container.read(subtitleProvider).entries, hasLength(1));
-      expect(find.text('Subtitle style'), findsOneWidget);
+      expect(find.text('Caption style'), findsOneWidget);
       expect(find.text('Source captions'), findsWidgets);
       expect(find.text('Choose caption source'), findsNothing);
       expect(tester.takeException(), isNull);
@@ -153,9 +153,7 @@ void main() {
       _testApp(home: HomeScreen(initialProjects: [project])),
     );
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -450));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text(project.name));
+    await tester.tap(find.byKey(const ValueKey('home_continue_editing')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 
@@ -251,9 +249,11 @@ void main() {
       find.byKey(const ValueKey('editor_aspect_ratio_button')),
       findsOneWidget,
     );
+    // Export is the primary action of the editor and is labeled, not an
+    // unexplained icon.
     expect(
       find.descendant(of: find.byType(AppBar), matching: find.text('Export')),
-      findsNothing,
+      findsOneWidget,
     );
 
     expect(find.byKey(const ValueKey('dock_primary_more')), findsNothing);
@@ -262,7 +262,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('dock_back')), findsOneWidget);
     expect(find.byKey(const ValueKey('dock_tool_graph')), findsOneWidget);
-    expect(find.byKey(const ValueKey('dock_tool_presets')), findsOneWidget);
+    expect(find.byKey(const ValueKey('dock_tool_easing')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('dock_back')));
     await tester.pumpAndSettle();
 
@@ -402,15 +402,16 @@ void main() {
       find.byKey(const ValueKey('timeline_track_add_source-audio')),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Select a local track'), findsOneWidget);
-    expect(find.text('SFX'), findsOneWidget);
+    expect(find.text('Voiceover'), findsOneWidget);
     expect(find.text('Music'), findsOneWidget);
+    expect(find.text('Sound effects'), findsOneWidget);
+    expect(find.text('From this device'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('resizable_sheet_handle')),
       findsOneWidget,
     );
-    await tester.ensureVisible(find.text('SFX'));
-    await tester.tap(find.text('SFX'));
+    await tester.ensureVisible(find.text('Sound effects'));
+    await tester.tap(find.text('Sound effects'));
     await tester.pumpAndSettle();
     expect(find.text('Sound effects'), findsOneWidget);
     expect(
@@ -436,7 +437,15 @@ void main() {
     await tester.ensureVisible(find.text('Music'));
     await tester.tap(find.text('Music'));
     await tester.pumpAndSettle();
-    expect(find.text('Library placeholder'), findsOneWidget);
+    // Music is a real, searchable library with mood shortcuts, and has no
+    // local-pack tab.
+    expect(
+      find.byKey(const ValueKey('sfx-library-openverse-search')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('music-mood-Lofi')), findsOneWidget);
+    expect(find.byKey(const ValueKey('sfx-library-nav-local')), findsNothing);
+    expect(find.text('Library placeholder'), findsNothing);
     expect(tester.takeException(), isNull);
     await _disposeEditorAndDrain(tester);
   });
@@ -469,8 +478,11 @@ void main() {
         ),
       ),
     );
-    await tester.enterText(find.byType(TextFormField), 'After edit');
-    await tester.tap(find.text('Save subtitle'));
+    await tester.enterText(
+      find.byKey(const ValueKey('caption_edit_text')),
+      'After edit',
+    );
+    await tester.tap(find.byKey(const ValueKey('caption_edit_done')));
     await tester.pumpAndSettle();
 
     expect(container.read(subtitleProvider).entries.single.text, 'After edit');

@@ -275,9 +275,7 @@ class GiphyService {
 
   void _ensureApiKey() {
     if (_apiKey.isEmpty) {
-      throw StateError(
-        'Add your GIPHY API key in Settings → Connected services.',
-      );
+      throw MissingApiKeyError('GIPHY');
     }
   }
 

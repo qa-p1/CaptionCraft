@@ -64,14 +64,14 @@ class AppTextStyles {
 
   // ─── Monospace (for timecodes) ───
   static TextStyle get timecode => TextStyle(
-    fontFamily: 'monospace',
+    fontFamily: 'Space Mono',
     fontSize: 12,
     fontWeight: FontWeight.w400,
     color: kTextPrimary,
   );
 
   static TextStyle get timecodeSmall => TextStyle(
-    fontFamily: 'monospace',
+    fontFamily: 'Space Mono',
     fontSize: 10.5,
     fontWeight: FontWeight.w400,
     color: kTextSecondary,

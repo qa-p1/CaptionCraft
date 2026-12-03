@@ -23,6 +23,7 @@ class ExportDialog extends StatefulWidget {
 class _ExportDialogState extends State<ExportDialog> {
   late ExportSettings _settings;
   bool _isExporting = false;
+  bool _customizing = false;
 
   bool get _supportsGallery => Platform.isAndroid || Platform.isIOS;
 
@@ -32,9 +33,12 @@ class _ExportDialogState extends State<ExportDialog> {
     _settings = ExportSettings(saveToGallery: _supportsGallery);
   }
 
+  void _update(ExportSettings next) => setState(() => _settings = next);
+
   @override
   Widget build(BuildContext context) {
     final viewport = MediaQuery.sizeOf(context);
+    final gif = _settings.isGif;
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
       child: ConstrainedBox(
@@ -48,7 +52,7 @@ class _ExportDialogState extends State<ExportDialog> {
             _buildHeader(),
             Flexible(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -61,115 +65,42 @@ class _ExportDialogState extends State<ExportDialog> {
                         label: (range) => range == ExportRange.workArea
                             ? 'Work area'
                             : 'Entire timeline',
-                        onSelected: (range) => setState(
-                          () => _settings = _settings.copyWith(range: range),
-                        ),
+                        onSelected: (range) =>
+                            _update(_settings.copyWith(range: range)),
                       ),
                       const SizedBox(height: 18),
                     ],
-                    _SectionHeading(
-                      index: '01',
-                      title: 'Frame',
-                      description: 'Choose output dimensions and cadence.',
-                    ),
-                    const SizedBox(height: 13),
-                    _sectionLabel('RESOLUTION'),
-                    const SizedBox(height: 8),
-                    _choiceWrap<ExportResolution>(
-                      values: ExportResolution.values,
-                      selected: _settings.resolution,
-                      label: (value) => switch (value) {
-                        ExportResolution.original => 'Original',
-                        ExportResolution.p1080 => '1080p',
-                        ExportResolution.p720 => '720p',
-                        ExportResolution.p480 => '480p',
-                      },
-                      onSelected: (value) => setState(
-                        () => _settings = _settings.copyWith(resolution: value),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    _sectionLabel('FRAME RATE'),
-                    const SizedBox(height: 8),
-                    _choiceWrap<ExportFrameRate>(
-                      values: ExportFrameRate.values,
-                      selected: _settings.frameRate,
-                      label: (value) => switch (value) {
-                        ExportFrameRate.source => 'Source',
-                        ExportFrameRate.fps24 => '24 fps',
-                        ExportFrameRate.fps30 => '30 fps',
-                        ExportFrameRate.fps60 => '60 fps',
-                      },
-                      onSelected: (value) => setState(
-                        () => _settings = _settings.copyWith(frameRate: value),
-                      ),
-                    ),
-                    const SizedBox(height: 25),
-                    const Divider(),
-                    const SizedBox(height: 21),
-                    _SectionHeading(
-                      index: '02',
-                      title: 'Compression',
-                      description: 'Balance file size against image detail.',
-                    ),
-                    const SizedBox(height: 13),
-                    _choiceWrap<ExportQuality>(
-                      values: ExportQuality.values,
-                      selected: _settings.quality,
-                      label: (value) => switch (value) {
-                        ExportQuality.compact => 'Compact',
-                        ExportQuality.balanced => 'Balanced',
-                        ExportQuality.high => 'High',
-                        ExportQuality.maximum => 'Maximum',
-                      },
-                      onSelected: (value) => setState(
-                        () => _settings = _settings.copyWith(quality: value),
-                      ),
-                    ),
-                    const SizedBox(height: 25),
-                    const Divider(),
-                    const SizedBox(height: 21),
-                    const _SectionHeading(
-                      index: '03',
-                      title: 'Finishing',
-                      description: 'Control what is baked into the file.',
-                    ),
-                    const SizedBox(height: 12),
-                    _toggle(
-                      icon: Icons.graphic_eq_rounded,
-                      label: 'Timeline audio',
-                      description: 'Mix enabled audio and video tracks',
-                      value: _settings.includeAudio,
-                      onChanged: (value) => setState(
-                        () =>
-                            _settings = _settings.copyWith(includeAudio: value),
-                      ),
-                    ),
-                    _toggle(
+                    _sectionLabel('EXPORT FOR'),
+                    const SizedBox(height: 10),
+                    _buildPresetGrid(),
+                    const SizedBox(height: 14),
+                    _buildToggleRow(
+                      key: const ValueKey('export_captions_toggle'),
                       icon: Icons.closed_caption_rounded,
-                      label: 'Burn captions',
-                      description: 'Render styled subtitles into the picture',
+                      label: 'Burn in captions',
                       value: _settings.burnSubtitles,
-                      onChanged: (value) => setState(
-                        () => _settings = _settings.copyWith(
-                          burnSubtitles: value,
-                        ),
-                      ),
+                      onChanged: (value) =>
+                          _update(_settings.copyWith(burnSubtitles: value)),
                     ),
                     if (_supportsGallery)
-                      _toggle(
+                      _buildToggleRow(
+                        key: const ValueKey('export_gallery_toggle'),
                         icon: Icons.photo_library_outlined,
                         label: 'Copy to gallery',
-                        description: 'Keep the master in Exports as well',
                         value: _settings.saveToGallery,
-                        onChanged: (value) => setState(
-                          () => _settings = _settings.copyWith(
-                            saveToGallery: value,
-                          ),
-                        ),
+                        onChanged: (value) =>
+                            _update(_settings.copyWith(saveToGallery: value)),
                       ),
-                    const SizedBox(height: 16),
-                    _buildDeliverySummary(),
+                    const SizedBox(height: 6),
+                    _buildCustomizeHeader(),
+                    AnimatedSize(
+                      duration: const Duration(milliseconds: 180),
+                      curve: Curves.easeOutCubic,
+                      alignment: Alignment.topCenter,
+                      child: _customizing
+                          ? _buildCustomOptions(gif)
+                          : const SizedBox(width: double.infinity),
+                    ),
                   ],
                 ),
               ),
@@ -181,9 +112,188 @@ class _ExportDialogState extends State<ExportDialog> {
     );
   }
 
+  Widget _buildPresetGrid() {
+    final selected = _settings.matchingPreset;
+    final cards = [
+      for (final preset in ExportPreset.values)
+        _PresetCard(
+          key: ValueKey('export_preset_${preset.name}'),
+          preset: preset,
+          selected: preset == selected,
+          onTap: () => _update(_settings.applyPreset(preset)),
+        ),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth >= 460 ? 4 : 2;
+        const gap = 10.0;
+        final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (final card in cards) SizedBox(width: width, child: card),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildCustomizeHeader() {
+    final summary = [
+      _settings.formatLabel,
+      _settings.isGif
+          ? '${_settings.targetHeight}p'
+          : _settings.resolutionLabel,
+      _settings.isGif ? '${_settings.targetFps} fps' : _settings.frameRateLabel,
+      if (!_settings.isGif) _settings.qualityLabel,
+    ].join(' · ');
+    return InkWell(
+      key: const ValueKey('export_customize'),
+      borderRadius: BorderRadius.circular(10),
+      onTap: () => setState(() => _customizing = !_customizing),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Row(
+          children: [
+            const Icon(Icons.tune_rounded, size: 18, color: kTextSecondary),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Customize',
+                    style: TextStyle(
+                      color: kTextPrimary,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    summary,
+                    key: const ValueKey('export_summary'),
+                    style: const TextStyle(
+                      color: kTextSecondary,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            AnimatedRotation(
+              turns: _customizing ? 0.5 : 0,
+              duration: const Duration(milliseconds: 180),
+              child: const Icon(
+                Icons.expand_more_rounded,
+                color: kTextSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCustomOptions(bool gif) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionLabel('FORMAT'),
+          const SizedBox(height: 8),
+          _choiceWrap<ExportFormat>(
+            values: ExportFormat.values,
+            selected: _settings.format,
+            label: (value) => switch (value) {
+              ExportFormat.mp4H264 => 'MP4 (H.264)',
+              ExportFormat.mp4Hevc => 'MP4 (HEVC)',
+              ExportFormat.gif => 'GIF',
+            },
+            onSelected: (value) => _update(_settings.copyWith(format: value)),
+          ),
+          const SizedBox(height: 6),
+          Text(switch (_settings.format) {
+            ExportFormat.mp4H264 => 'Plays everywhere.',
+            ExportFormat.mp4Hevc =>
+              'About half the size. Plays on modern phones, Macs and most '
+                  'social apps; older Windows PCs may need the HEVC '
+                  'extension.',
+            ExportFormat.gif =>
+              'Silent, looping and capped at 720p. Best for short clips.',
+          }, style: const TextStyle(color: kTextSecondary, fontSize: 12.5)),
+          const SizedBox(height: 16),
+          _sectionLabel('RESOLUTION'),
+          const SizedBox(height: 8),
+          _choiceWrap<ExportResolution>(
+            values: gif
+                ? const [ExportResolution.p480, ExportResolution.p720]
+                : ExportResolution.values,
+            selected: gif && _settings.resolution == ExportResolution.original
+                ? ExportResolution.p480
+                : gif && _settings.resolution == ExportResolution.p1080
+                ? ExportResolution.p720
+                : _settings.resolution,
+            label: (value) => switch (value) {
+              ExportResolution.original => 'Original',
+              ExportResolution.p1080 => '1080p',
+              ExportResolution.p720 => '720p',
+              ExportResolution.p480 => '480p',
+            },
+            onSelected: (value) =>
+                _update(_settings.copyWith(resolution: value)),
+          ),
+          const SizedBox(height: 16),
+          _sectionLabel('FRAME RATE'),
+          const SizedBox(height: 8),
+          _choiceWrap<ExportFrameRate>(
+            values: ExportFrameRate.values,
+            selected: _settings.frameRate,
+            label: (value) => switch (value) {
+              ExportFrameRate.source => gif ? '15 fps' : 'Same as source',
+              ExportFrameRate.fps24 => '24 fps',
+              ExportFrameRate.fps30 => '30 fps',
+              ExportFrameRate.fps60 => gif ? '30 fps max' : '60 fps',
+            },
+            onSelected: (value) =>
+                _update(_settings.copyWith(frameRate: value)),
+          ),
+          if (!gif) ...[
+            const SizedBox(height: 16),
+            _sectionLabel('QUALITY'),
+            const SizedBox(height: 8),
+            _choiceWrap<ExportQuality>(
+              values: ExportQuality.values,
+              selected: _settings.quality,
+              label: (value) => switch (value) {
+                ExportQuality.compact => 'Smaller file',
+                ExportQuality.balanced => 'Balanced',
+                ExportQuality.high => 'High',
+                ExportQuality.maximum => 'Maximum',
+              },
+              onSelected: (value) =>
+                  _update(_settings.copyWith(quality: value)),
+            ),
+            const SizedBox(height: 12),
+            _buildToggleRow(
+              key: const ValueKey('export_audio_toggle'),
+              icon: Icons.graphic_eq_rounded,
+              label: 'Include audio',
+              value: _settings.includeAudio,
+              onChanged: (value) =>
+                  _update(_settings.copyWith(includeAudio: value)),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildHeader() {
     return Container(
-      padding: const EdgeInsets.fromLTRB(20, 17, 12, 17),
+      padding: const EdgeInsets.fromLTRB(20, 16, 12, 16),
       decoration: const BoxDecoration(
         color: kSurfaceElevated,
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -191,46 +301,17 @@ class _ExportDialogState extends State<ExportDialog> {
       ),
       child: Row(
         children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: kAccent.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(11),
-              border: Border.all(color: kAccent.withValues(alpha: 0.32)),
-            ),
-            child: const Icon(
-              Icons.ios_share_rounded,
-              color: kAccent,
-              size: 20,
-            ),
-          ),
-          const SizedBox(width: 13),
+          const Icon(Icons.ios_share_rounded, color: kAccent, size: 22),
+          const SizedBox(width: 12),
           const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Deliver master',
-                  style: TextStyle(
-                    color: kTextPrimary,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.35,
-                  ),
-                ),
-                SizedBox(height: 2),
-                Text(
-                  'MP4  /  H.264  /  AAC',
-                  style: TextStyle(
-                    fontFamily: 'monospace',
-                    color: kAccentSecondary,
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1,
-                  ),
-                ),
-              ],
+            child: Text(
+              'Export',
+              style: TextStyle(
+                color: kTextPrimary,
+                fontSize: 19,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.35,
+              ),
             ),
           ),
           IconButton(
@@ -263,6 +344,7 @@ class _ExportDialogState extends State<ExportDialog> {
           Expanded(
             flex: 2,
             child: FilledButton.icon(
+              key: const ValueKey('export_start'),
               onPressed: _isExporting
                   ? null
                   : () {
@@ -278,8 +360,19 @@ class _ExportDialogState extends State<ExportDialog> {
                         strokeWidth: 2,
                       ),
                     )
-                  : const Icon(Icons.movie_creation_outlined, size: 18),
-              label: Text(_isExporting ? 'Opening renderer…' : 'Render video'),
+                  : Icon(
+                      _settings.isGif
+                          ? Icons.gif_box_outlined
+                          : Icons.movie_creation_outlined,
+                      size: 18,
+                    ),
+              label: Text(
+                _isExporting
+                    ? 'Starting…'
+                    : _settings.isGif
+                    ? 'Export GIF'
+                    : 'Export video',
+              ),
             ),
           ),
         ],
@@ -287,45 +380,36 @@ class _ExportDialogState extends State<ExportDialog> {
     );
   }
 
-  Widget _buildDeliverySummary() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(13),
-      decoration: BoxDecoration(
-        color: kBackground,
-        borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: kBorder),
-      ),
-      child: Row(
-        children: [
-          const Icon(
-            Icons.data_usage_rounded,
-            color: kAccentSecondary,
-            size: 18,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              '${_settings.resolutionLabel}  ·  '
-              '${_settings.frameRateLabel}  ·  ${_settings.qualityLabel}',
-              style: const TextStyle(
-                fontFamily: 'monospace',
-                color: kTextPrimary,
-                fontSize: 10.5,
-                fontWeight: FontWeight.w600,
+  Widget _buildToggleRow({
+    required Key key,
+    required IconData icon,
+    required String label,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) {
+    return InkWell(
+      key: key,
+      borderRadius: BorderRadius.circular(10),
+      onTap: () => onChanged(!value),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: value ? kAccent : kTextSecondary),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                label,
+                style: const TextStyle(
+                  color: kTextPrimary,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
-          ),
-          const Text(
-            'READY',
-            style: TextStyle(
-              color: kSuccess,
-              fontSize: 9,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.8,
-            ),
-          ),
-        ],
+            Switch.adaptive(value: value, onChanged: onChanged),
+          ],
+        ),
       ),
     );
   }
@@ -335,7 +419,7 @@ class _ExportDialogState extends State<ExportDialog> {
       label,
       style: const TextStyle(
         color: kTextSecondary,
-        fontSize: 10,
+        fontSize: 11,
         fontWeight: FontWeight.w700,
         letterSpacing: 0.9,
       ),
@@ -360,7 +444,7 @@ class _ExportDialogState extends State<ExportDialog> {
           side: BorderSide(color: isSelected ? kAccent : kBorder),
           labelStyle: TextStyle(
             color: isSelected ? kTextPrimary : kTextSecondary,
-            fontSize: 11.5,
+            fontSize: 13,
             fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
           ),
           avatar: isSelected
@@ -373,141 +457,82 @@ class _ExportDialogState extends State<ExportDialog> {
       }).toList(),
     );
   }
+}
 
-  Widget _toggle({
-    required IconData icon,
-    required String label,
-    required String description,
-    required bool value,
-    required ValueChanged<bool> onChanged,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+class _PresetCard extends StatelessWidget {
+  const _PresetCard({
+    super.key,
+    required this.preset,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final ExportPreset preset;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final (icon, title, detail) = switch (preset) {
+      ExportPreset.social => (Icons.public_rounded, 'Social', '1080p · 30 fps'),
+      ExportPreset.highQuality => (
+        Icons.high_quality_rounded,
+        'Best quality',
+        'Original size',
+      ),
+      ExportPreset.smallFile => (
+        Icons.compress_rounded,
+        'Small file',
+        '720p · HEVC',
+      ),
+      ExportPreset.gif => (Icons.gif_box_outlined, 'GIF', '480p · no sound'),
+    };
+    return Semantics(
+      selected: selected,
+      button: true,
       child: Material(
-        color: value ? kAccent.withValues(alpha: 0.055) : kSurfaceElevated,
-        borderRadius: BorderRadius.circular(12),
+        color: selected ? kAccent.withValues(alpha: 0.1) : kSurfaceElevated,
+        borderRadius: BorderRadius.circular(14),
         child: InkWell(
-          onTap: () => onChanged(!value),
-          borderRadius: BorderRadius.circular(12),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(14),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(14),
               border: Border.all(
-                color: value ? kAccent.withValues(alpha: 0.32) : kBorder,
+                color: selected ? kAccent : kBorder,
+                width: selected ? 1.5 : 1,
               ),
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: value
-                        ? kAccent.withValues(alpha: 0.12)
-                        : kSurfaceHigh,
-                    borderRadius: BorderRadius.circular(9),
-                  ),
-                  child: Icon(
-                    icon,
-                    color: value ? kAccent : kTextSecondary,
-                    size: 17,
+                Icon(icon, color: selected ? kAccent : kTextSecondary),
+                const SizedBox(height: 10),
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: kTextPrimary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
-                const SizedBox(width: 11),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        label,
-                        style: const TextStyle(
-                          color: kTextPrimary,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        description,
-                        style: const TextStyle(
-                          color: kTextSecondary,
-                          fontSize: 10.5,
-                        ),
-                      ),
-                    ],
-                  ),
+                const SizedBox(height: 2),
+                Text(
+                  detail,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: kTextSecondary, fontSize: 12),
                 ),
-                Switch.adaptive(value: value, onChanged: onChanged),
               ],
             ),
           ),
         ),
       ),
-    );
-  }
-}
-
-class _SectionHeading extends StatelessWidget {
-  final String index;
-  final String title;
-  final String description;
-
-  const _SectionHeading({
-    required this.index,
-    required this.title,
-    required this.description,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: 30,
-          height: 24,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: kSurfaceHigh,
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Text(
-            index,
-            style: const TextStyle(
-              fontFamily: 'monospace',
-              color: kAccent,
-              fontSize: 9,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  color: kTextPrimary,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                description,
-                style: const TextStyle(
-                  color: kTextSecondary,
-                  fontSize: 11,
-                  height: 1.3,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
     );
   }
 }

@@ -124,4 +124,39 @@ void main() {
     expect(asset.metadata, isEmpty);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('offline source says so and cannot be inserted', (tester) async {
+    final asset = EditorAssetReference(
+      type: EditorAssetType.video,
+      label: 'Missing clip',
+      sourcePath: '/definitely/not/here.mp4',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: Scaffold(body: SourceMediaDialog(asset: asset)),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 30)),
+    );
+    await tester.pump();
+    expect(find.textContaining('This media is offline'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('source_media_insert')),
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<IconButton>(
+            find.byKey(const ValueKey('source_media_mark_in')),
+          )
+          .onPressed,
+      isNull,
+    );
+  });
 }

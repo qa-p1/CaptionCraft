@@ -75,6 +75,16 @@ if(MSVC_VERSION GREATER_EQUAL 1950 AND TARGET flutter_inappwebview_windows_plugi
   )
 endif()
 
+# firebase_auth 6.2.0 passes the address of a temporary provider to the
+# SignIn/Link/ReauthenticateWithProvider calls. The MSVC in the VS 2026 runner
+# image reports that as C4238, and /WX turns it into a build failure. Those
+# provider flows are never used on Windows (local desktop mode has no sign-in),
+# so silence only this warning, only for this plugin. Remove it when the plugin
+# stops taking the temporary's address.
+if(TARGET firebase_auth_plugin)
+  target_compile_options(firebase_auth_plugin PRIVATE /wd4238)
+endif()
+
 
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can

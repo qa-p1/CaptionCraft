@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:gal/gal.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path/path.dart' as path;
-import 'package:path_provider/path_provider.dart';
 import 'package:video_player/video_player.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/desktop_window_close_service.dart';
@@ -15,6 +14,7 @@ import '../../editor/models/export_settings.dart';
 import '../../editor/models/subtitle_entry.dart';
 import '../../editor/models/subtitle_style_model.dart';
 import '../../editor/models/timeline_models.dart';
+import '../../../core/utils/platform_info.dart';
 
 class ExportVideoScreen extends StatefulWidget {
   final Project project;
@@ -118,14 +118,15 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
     try {
       var outputPath = widget.destinationPath;
       if (outputPath == null) {
-        final documentsDir = await getApplicationDocumentsDirectory();
+        final documentsDir = await appDataDirectory();
         final exportDirectory = Directory(
           path.join(documentsDir.path, 'CaptionCraft', 'Exports'),
         );
         await exportDirectory.create(recursive: true);
         outputPath = path.join(
           exportDirectory.path,
-          '${_safeProjectName()}_${DateTime.now().millisecondsSinceEpoch}.mp4',
+          '${_safeProjectName()}_${DateTime.now().millisecondsSinceEpoch}'
+          '.${widget.settings.fileExtension}',
         );
       }
       job.checkCancelled();
@@ -168,7 +169,7 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
       String? galleryWarning;
       if (widget.settings.saveToGallery && _supportsGallery) {
         try {
-          await Gal.putVideo(outputPath);
+          await _putInGallery(outputPath);
           savedToGallery = true;
         } catch (_) {
           savedToGallery = false;
@@ -277,7 +278,15 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
         false;
   }
 
+  /// GIFs go to the gallery as images so they stay animated.
+  Future<void> _putInGallery(String outputPath) => widget.settings.isGif
+      ? Gal.putImage(outputPath)
+      : Gal.putVideo(outputPath);
+
   Future<bool> _initializePreview(String videoPath) async {
+    // Platform video players do not decode GIF; the success screen shows the
+    // animation with Image.file instead.
+    if (widget.settings.isGif) return File(videoPath).exists();
     VideoPlayerController? createdController;
     try {
       _previewController?.dispose();
@@ -336,7 +345,7 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
     }
     setState(() => _gallerySaveInProgress = true);
     try {
-      await Gal.putVideo(outputPath);
+      await _putInGallery(outputPath);
       if (!mounted) return;
       setState(() {
         _savedToGallery = true;
@@ -497,7 +506,7 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
                               Text(
                                 '${(progress * 100).round()}',
                                 style: const TextStyle(
-                                  fontFamily: 'monospace',
+                                  fontFamily: 'Space Mono',
                                   color: kTextPrimary,
                                   fontSize: 31,
                                   fontWeight: FontWeight.w800,
@@ -508,7 +517,7 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
                                 'PERCENT',
                                 style: TextStyle(
                                   color: kTextSecondary,
-                                  fontSize: 8.5,
+                                  fontSize: 9.5,
                                   fontWeight: FontWeight.w800,
                                   letterSpacing: 1.2,
                                 ),
@@ -564,7 +573,7 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
                               '${widget.settings.frameRateLabel}  ·  '
                               '${widget.settings.qualityLabel}',
                               style: const TextStyle(
-                                fontFamily: 'monospace',
+                                fontFamily: 'Space Mono',
                                 color: kTextPrimary,
                                 fontSize: 10,
                                 fontWeight: FontWeight.w600,
@@ -645,6 +654,7 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
     final controller = _previewController;
     final canPreview =
         _previewReady && controller != null && controller.value.isInitialized;
+    final gifPath = widget.settings.isGif && _previewReady ? _outputPath : null;
     return ListView(
       key: const ValueKey('success'),
       padding: const EdgeInsets.fromLTRB(18, 14, 18, 34),
@@ -664,7 +674,7 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
                 Container(
                   width: double.infinity,
                   constraints: BoxConstraints(
-                    minHeight: canPreview ? 240 : 210,
+                    minHeight: canPreview || gifPath != null ? 240 : 210,
                     maxHeight: MediaQuery.sizeOf(context).height * 0.52,
                   ),
                   decoration: BoxDecoration(
@@ -673,7 +683,16 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
                     border: Border.all(color: kBorder),
                   ),
                   clipBehavior: Clip.antiAlias,
-                  child: canPreview
+                  child: gifPath != null
+                      ? Center(
+                          child: Image.file(
+                            File(gifPath),
+                            key: const ValueKey('export_gif_preview'),
+                            fit: BoxFit.contain,
+                            gaplessPlayback: true,
+                          ),
+                        )
+                      : canPreview
                       ? _buildVideoPreview(controller)
                       : _buildPreviewUnavailable(),
                 ),
@@ -739,7 +758,7 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
           const Text(
             'COMPLETE',
             style: TextStyle(
-              fontFamily: 'monospace',
+              fontFamily: 'Space Mono',
               color: kSuccess,
               fontSize: 9,
               fontWeight: FontWeight.w800,
@@ -853,7 +872,7 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
               'FINAL MASTER',
               style: TextStyle(
                 color: Colors.white,
-                fontSize: 8.5,
+                fontSize: 9.5,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.8,
               ),
@@ -896,7 +915,7 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
           Text(
             SubtitleEntry.formatDisplayTime(position),
             style: const TextStyle(
-              fontFamily: 'monospace',
+              fontFamily: 'Space Mono',
               color: kTextSecondary,
               fontSize: 9.5,
             ),
@@ -914,7 +933,7 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
           Text(
             SubtitleEntry.formatDisplayTime(duration),
             style: const TextStyle(
-              fontFamily: 'monospace',
+              fontFamily: 'Space Mono',
               color: kTextSecondary,
               fontSize: 9.5,
             ),
@@ -1229,7 +1248,7 @@ class _ExportStep extends StatelessWidget {
           label,
           style: TextStyle(
             color: color,
-            fontSize: 8.5,
+            fontSize: 9.5,
             fontWeight: FontWeight.w800,
             letterSpacing: 0.8,
           ),
@@ -1276,7 +1295,7 @@ class _DetailBadge extends StatelessWidget {
           Text(
             label,
             style: const TextStyle(
-              fontFamily: 'monospace',
+              fontFamily: 'Space Mono',
               color: kTextPrimary,
               fontSize: 9,
               fontWeight: FontWeight.w600,

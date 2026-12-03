@@ -9,6 +9,7 @@ import 'package:caption_craft/features/editor/models/subtitle_entry.dart';
 import 'package:caption_craft/features/editor/models/subtitle_style_model.dart';
 import 'package:caption_craft/features/editor/models/timeline_models.dart';
 import 'package:caption_craft/features/editor/models/word_timing.dart';
+import 'package:caption_craft/features/editor/services/auto_reframe_planner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -759,6 +760,138 @@ void main() {
       expect(video['width'], 320);
       expect(video['height'], 568);
       expect(video['pix_fmt'], 'yuv420p');
+    },
+    timeout: const Timeout(Duration(minutes: 1)),
+  );
+
+  test(
+    'auto reframe keeps a moving subject centred in a portrait export',
+    () async {
+      if (!await _commandExists('ffmpeg') || !await _commandExists('ffprobe')) {
+        markTestSkipped('Desktop FFmpeg tools are not installed.');
+        return;
+      }
+      final directory = await Directory.systemTemp.createTemp(
+        'captioncraft_reframe_',
+      );
+      addTearDown(() async {
+        if (await directory.exists()) await directory.delete(recursive: true);
+      });
+      final sourcePath = p.join(directory.path, 'walk.mp4');
+      // A white 64x96 box whose centre walks from x=0.25 to x=0.75 of a
+      // 640x360 frame over two seconds.
+      await _runFfmpeg([
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=black:size=640x360:rate=30:duration=2',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=white:size=64x96:rate=30:duration=2',
+        '-filter_complex',
+        "[0:v][1:v]overlay=x='128+160*t':y=132",
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        sourcePath,
+      ]);
+      final asset = EditorAssetReference(
+        id: 'walk-asset',
+        type: EditorAssetType.video,
+        label: 'Walk',
+        sourcePath: sourcePath,
+        metadata: const {'width': 640, 'height': 360, 'hasAudio': false},
+      );
+      final samples = [
+        for (var i = 0; i <= 20; i++)
+          AutoReframeSample(
+            time: Duration(milliseconds: 100 * i),
+            centerX: (160 + 160 * i / 10) / 640,
+            centerY: 0.5,
+          ),
+      ];
+      final source = TimelineClip(
+        id: 'walk-clip',
+        trackId: 'main',
+        type: TimelineTrackType.video,
+        label: 'Walk',
+        assetId: asset.id,
+        startTime: Duration.zero,
+        endTime: const Duration(seconds: 2),
+        sourceDuration: const Duration(seconds: 2),
+      );
+      final plan = AutoReframePlanner.plan(
+        sourceAspect: 16 / 9,
+        canvasAspect: 9 / 16,
+        clipDuration: source.duration,
+        samples: samples,
+      );
+      expect(plan.moves, isTrue);
+      final clip = AutoReframePlanner.apply(source, plan);
+      final main = TimelineTrack(
+        id: 'main',
+        name: 'Main video',
+        type: TimelineTrackType.video,
+        section: TimelineTrackSection.baseVideo,
+        clips: [clip],
+      );
+      final outputPath = p.join(directory.path, 'portrait.mp4');
+      final arguments = TimelineExportService.buildFfmpegArguments(
+        timeline: EditorTimeline(assets: [asset], tracks: [main]),
+        inputs: [
+          TimelineRenderInput(
+            index: 0,
+            trackIndex: 0,
+            track: main,
+            clip: clip,
+            asset: asset,
+            sourcePath: sourcePath,
+            hasAudio: false,
+          ),
+        ],
+        settings: const ExportSettings(
+          resolution: ExportResolution.p480,
+          frameRate: ExportFrameRate.fps30,
+          quality: ExportQuality.compact,
+          saveToGallery: false,
+        ),
+        canvasSize: const ExportCanvasSize(
+          width: 180,
+          height: 320,
+          framesPerSecond: 30,
+        ),
+        timelineDuration: const Duration(seconds: 2),
+        assPath: null,
+        outputPath: outputPath,
+      );
+      final render = await Process.run('ffmpeg', arguments);
+      expect(render.exitCode, 0, reason: '${render.stdout}\n${render.stderr}');
+
+      // The box is 64/640 of the source wide, about 57 px after the fill
+      // scale, so a 16 px strip at the centre sits inside it while the
+      // canvas edges stay black.
+      double brightness(List<int> rgb) =>
+          rgb.fold<int>(0, (sum, value) => sum + value) / rgb.length;
+      for (final seconds in [0.3, 1.0, 1.7]) {
+        final centre = await _extractRgbRoi(
+          outputPath,
+          timestampSeconds: seconds,
+          crop: '16:40:82:140',
+        );
+        final edge = await _extractRgbRoi(
+          outputPath,
+          timestampSeconds: seconds,
+          crop: '12:40:0:140',
+        );
+        expect(
+          brightness(centre),
+          greaterThan(200),
+          reason: 'subject should be centred at ${seconds}s',
+        );
+        expect(brightness(edge), lessThan(40));
+      }
     },
     timeout: const Timeout(Duration(minutes: 1)),
   );

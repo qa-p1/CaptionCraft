@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/utils/app_preferences.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/captioncraft_brand.dart';
@@ -176,7 +177,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         Text(
           'CUT  /  CAPTION  /  DELIVER',
           style: TextStyle(
-            fontFamily: 'monospace',
+            fontFamily: 'Space Mono',
             color: kTextSecondary,
             fontSize: 9,
             fontWeight: FontWeight.w700,
@@ -227,9 +228,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                     Text(
                       'STUDIO ACCESS',
                       style: TextStyle(
-                        fontFamily: 'monospace',
+                        fontFamily: 'Space Mono',
                         color: kTextSecondary,
-                        fontSize: 9.5,
+                        fontSize: 10.5,
                         fontWeight: FontWeight.w700,
                         letterSpacing: 1.25,
                       ),
@@ -252,8 +253,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                 const SizedBox(height: 8),
                 Text(
                   _isRegisterMode
-                      ? 'Create an account to keep projects and usage in sync.'
-                      : 'Sign in to pick up exactly where you left the timeline.',
+                      ? 'Create an account to back up projects and API keys.'
+                      : 'Sign in to pick up your projects where you left them.',
                   style: TextStyle(
                     color: kTextSecondary,
                     fontSize: 13,
@@ -443,7 +444,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                           ? 'Working…'
                           : _isRegisterMode
                           ? 'Create account'
-                          : 'Enter studio',
+                          : 'Sign in',
                     ),
                   ),
                 ),
@@ -456,9 +457,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                       child: Text(
                         'OR',
                         style: TextStyle(
-                          fontFamily: 'monospace',
+                          fontFamily: 'Space Mono',
                           color: kTextSecondary,
-                          fontSize: 9,
+                          fontSize: 10.5,
                           fontWeight: FontWeight.w700,
                           letterSpacing: 1,
                         ),
@@ -496,11 +497,31 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                     label: const Text('Continue with Google'),
                   ),
                 ),
-                const SizedBox(height: 16),
-                Center(
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: TextButton(
+                    key: const ValueKey('login_continue_as_guest'),
+                    onPressed: isLoading
+                        ? null
+                        : () => ref.read(guestModeProvider.notifier).set(true),
+                    style: TextButton.styleFrom(
+                      foregroundColor: kTextPrimary,
+                      minimumSize: const Size.fromHeight(46),
+                    ),
+                    child: const Text('Use without an account'),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Center(
                   child: Text(
-                    'Your source media stays on your device.',
-                    style: TextStyle(color: kTextSecondary, fontSize: 10.5),
+                    'Your media always stays on your device. An account only backs up projects and keys.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: kTextSecondary,
+                      fontSize: 11.5,
+                      height: 1.45,
+                    ),
                   ),
                 ),
               ],
@@ -535,7 +556,7 @@ class _StudioIntroduction extends StatelessWidget {
             child: Text(
               'MOBILE EDITING, WITHOUT THE TOY UI',
               style: TextStyle(
-                fontFamily: 'monospace',
+                fontFamily: 'Space Mono',
                 color: kAccent,
                 fontSize: 9.5,
                 fontWeight: FontWeight.w700,

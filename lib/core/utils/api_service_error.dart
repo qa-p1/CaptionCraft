@@ -16,3 +16,13 @@ String apiServiceError(String provider, DioException error) {
       return '$provider is unavailable. Check your connection and try again.';
   }
 }
+
+/// Thrown when a provider is used before its API key was added. Screens can
+/// catch this to offer a way to add the key instead of a retry that cannot
+/// succeed.
+class MissingApiKeyError extends StateError {
+  MissingApiKeyError(this.provider)
+    : super('Add your $provider API key in Settings → Connected services.');
+
+  final String provider;
+}

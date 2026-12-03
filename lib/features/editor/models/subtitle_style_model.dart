@@ -21,7 +21,7 @@ class SubtitleStyleModel {
 
   const SubtitleStyleModel({
     this.fontFamily = 'Inter',
-    this.fontSize = 10,
+    this.fontSize = 13,
     this.textColor = Colors.white,
     this.backgroundType = SubtitleBackground.none,
     this.backgroundColor = Colors.black,

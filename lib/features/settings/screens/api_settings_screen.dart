@@ -277,50 +277,38 @@ class _ApiSettingsScreenState extends State<ApiSettingsScreen> {
                     child: ListView(
                       padding: const EdgeInsets.all(20),
                       children: [
-                        AppPanel(
-                          padding: const EdgeInsets.all(20),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Icon(
-                                Icons.hub_outlined,
-                                color: kAccent,
-                                size: 28,
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
-                                'Your creative toolkit',
-                                style: Theme.of(
-                                  context,
-                                ).textTheme.headlineSmall,
-                              ),
-                              const SizedBox(height: 8),
-                              const Text(
-                                'Add a key for the services you use. Each connection is optional.',
-                                style: TextStyle(color: kTextSecondary),
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
+                        Text(
+                          'Every service is optional. Editing, manual captions '
+                          'and export work without any keys.',
+                          style: Theme.of(context).textTheme.bodyLarge
+                              ?.copyWith(color: kTextSecondary),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.verified_user_outlined,
+                              size: 16,
+                              color: kSuccess,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
                                 vault.cloud
-                                    ? 'Encrypted on device and in your backup'
-                                    : 'Protected by secure storage on this device',
+                                    ? 'Encrypted on this device and in your backup'
+                                    : 'Kept in secure storage on this device',
                                 style: const TextStyle(
                                   color: kTextSecondary,
-                                  fontSize: 12,
+                                  fontSize: 12.5,
                                 ),
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 24),
-                        const AppSectionHeader(
-                          title: 'API connections',
-                          icon: Icons.key_outlined,
-                        ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 18),
                         if (vault.error != null)
                           Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            padding: const EdgeInsets.only(bottom: 12),
                             child: Text(
                               vault.error!,
                               style: TextStyle(
@@ -329,103 +317,36 @@ class _ApiSettingsScreenState extends State<ApiSettingsScreen> {
                             ),
                           ),
                         if (vault.busy || vault.loading)
-                          const LinearProgressIndicator(),
+                          const Padding(
+                            padding: EdgeInsets.only(bottom: 12),
+                            child: LinearProgressIndicator(),
+                          ),
                         if (vault.locked)
                           const Padding(
-                            padding: EdgeInsets.all(12),
+                            padding: EdgeInsets.only(bottom: 12),
                             child: Text(
                               'Your cloud backup is locked. Restore it below. You can keep editing without unlocking.',
                             ),
                           ),
                         for (final service in ApiService.values)
                           Padding(
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: AppPanel(
-                              padding: const EdgeInsets.all(16),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    service.label,
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.titleMedium,
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    service.description,
-                                    style: const TextStyle(
-                                      color: kTextSecondary,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: TextButton.icon(
-                                      onPressed: () => _openProvider(service),
-                                      icon: const Icon(Icons.open_in_new),
-                                      label: Text(
-                                        'Get ${service.label} API key',
-                                      ),
-                                    ),
-                                  ),
-                                  TextFormField(
-                                    key: ValueKey('api-key-${service.name}'),
-                                    controller: _controllers[service],
-                                    enabled: editable,
-                                    obscureText: !_visible.contains(service),
-                                    autocorrect: false,
-                                    enableSuggestions: false,
-                                    maxLength: 512,
-                                    onChanged: (_) =>
-                                        setState(() => _dirty = true),
-                                    validator: (value) {
-                                      try {
-                                        ApiKeyVault.normalize(value ?? '');
-                                        return null;
-                                      } catch (_) {
-                                        return 'Paste only the API key, without spaces or line breaks.';
-                                      }
-                                    },
-                                    decoration: InputDecoration(
-                                      labelText: '${service.label} API key',
-                                      hintText: 'Paste your key',
-                                      filled: true,
-                                      fillColor: kSurfaceElevated,
-                                      counterText: '',
-                                      suffixIcon: IconButton(
-                                        tooltip: _visible.contains(service)
-                                            ? 'Hide key'
-                                            : 'Show key',
-                                        onPressed: () => setState(() {
-                                          if (!_visible.remove(service)) {
-                                            _visible.add(service);
-                                          }
-                                        }),
-                                        icon: Icon(
-                                          _visible.contains(service)
-                                              ? Icons.visibility_off
-                                              : Icons.visibility,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  TextButton(
-                                    onPressed:
-                                        editable &&
-                                            _controllers[service]!
-                                                .text
-                                                .isNotEmpty
-                                        ? () {
-                                            _controllers[service]!.clear();
-                                            setState(() => _dirty = true);
-                                          }
-                                        : null,
-                                    child: const Text('Remove key'),
-                                  ),
-                                ],
-                              ),
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: _ServiceCard(
+                              service: service,
+                              controller: _controllers[service]!,
+                              editable: editable,
+                              savedKeyPresent:
+                                  vault.ready &&
+                                  !vault.locked &&
+                                  vault.key(service).isNotEmpty,
+                              visible: _visible.contains(service),
+                              onToggleVisible: () => setState(() {
+                                if (!_visible.remove(service)) {
+                                  _visible.add(service);
+                                }
+                              }),
+                              onChanged: () => setState(() => _dirty = true),
+                              onGetKey: () => _openProvider(service),
                             ),
                           ),
                         const SizedBox(height: 12),
@@ -550,6 +471,168 @@ Future<void> showApiSetupPrompt(BuildContext context, ApiKeyVault vault) async {
     await Navigator.push(
       context,
       MaterialPageRoute<void>(builder: (_) => ApiSettingsScreen(vault: vault)),
+    );
+  }
+}
+
+class _ServiceCard extends StatelessWidget {
+  const _ServiceCard({
+    required this.service,
+    required this.controller,
+    required this.editable,
+    required this.savedKeyPresent,
+    required this.visible,
+    required this.onToggleVisible,
+    required this.onChanged,
+    required this.onGetKey,
+  });
+
+  final ApiService service;
+  final TextEditingController controller;
+  final bool editable;
+  final bool savedKeyPresent;
+  final bool visible;
+  final VoidCallback onToggleVisible;
+  final VoidCallback onChanged;
+  final VoidCallback onGetKey;
+
+  IconData get _icon => switch (service) {
+    ApiService.groq => Icons.closed_caption_outlined,
+    ApiService.giphy => Icons.gif_box_outlined,
+    ApiService.pexels => Icons.photo_camera_outlined,
+    ApiService.pixabay => Icons.image_outlined,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final connected = savedKeyPresent && controller.text.isNotEmpty;
+    return AppPanel(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: kSurfaceHigh,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(_icon, color: kTextPrimary, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      service.label,
+                      style: const TextStyle(
+                        color: kTextPrimary,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      service.description,
+                      style: const TextStyle(
+                        color: kTextSecondary,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              _StatusPill(connected: connected),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            key: ValueKey('api-key-${service.name}'),
+            controller: controller,
+            enabled: editable,
+            obscureText: !visible,
+            autocorrect: false,
+            enableSuggestions: false,
+            maxLength: 512,
+            onChanged: (_) => onChanged(),
+            validator: (value) {
+              try {
+                ApiKeyVault.normalize(value ?? '');
+                return null;
+              } catch (_) {
+                return 'Paste only the API key, without spaces or line breaks.';
+              }
+            },
+            decoration: InputDecoration(
+              labelText: '${service.label} API key',
+              hintText: 'Paste your key',
+              isDense: true,
+              filled: true,
+              fillColor: kSurfaceElevated,
+              counterText: '',
+              suffixIcon: IconButton(
+                tooltip: visible ? 'Hide key' : 'Show key',
+                onPressed: onToggleVisible,
+                icon: Icon(
+                  visible ? Icons.visibility_off : Icons.visibility,
+                  size: 20,
+                ),
+              ),
+            ),
+          ),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              TextButton.icon(
+                onPressed: onGetKey,
+                icon: const Icon(Icons.open_in_new, size: 16),
+                label: Text('Get ${service.label} API key'),
+              ),
+              TextButton(
+                onPressed: editable && controller.text.isNotEmpty
+                    ? () {
+                        controller.clear();
+                        onChanged();
+                      }
+                    : null,
+                style: TextButton.styleFrom(foregroundColor: kError),
+                child: const Text('Remove key'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatusPill extends StatelessWidget {
+  const _StatusPill({required this.connected});
+
+  final bool connected;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = connected ? kSuccess : kTextSecondary;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
+      ),
+      child: Text(
+        connected ? 'Connected' : 'Not set',
+        style: TextStyle(
+          color: color,
+          fontSize: 11.5,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
     );
   }
 }

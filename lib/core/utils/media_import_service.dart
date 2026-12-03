@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
+import 'platform_info.dart';
 
 /// Moves picker-backed media out of temporary provider/cache locations before
 /// its path is persisted in a project.
@@ -52,7 +52,7 @@ class MediaImportService {
     if (!shouldPersist) return normalizedSourcePath;
 
     final documentsDirectory =
-        documentsDirectoryOverride ?? await getApplicationDocumentsDirectory();
+        documentsDirectoryOverride ?? await appDataDirectory();
     final mediaDirectory = Directory(
       p.join(
         documentsDirectory.path,

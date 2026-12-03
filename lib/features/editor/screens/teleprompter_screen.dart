@@ -204,25 +204,35 @@ class _TeleprompterScreenState extends State<TeleprompterScreen>
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Teleprompter Stage'),
+            const Text('Teleprompter'),
             Text(
               widget.projectName,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 color: kTextSecondary,
-                fontSize: 11,
+                fontSize: 12.5,
                 fontWeight: FontWeight.w500,
               ),
             ),
           ],
         ),
         actions: [
-          IconButton(
-            tooltip: _isMirrored ? 'Disable mirror' : 'Mirror for glass rig',
-            onPressed: () => setState(() => _isMirrored = !_isMirrored),
-            icon: Icon(
-              _isMirrored ? Icons.flip_rounded : Icons.flip_to_front_rounded,
+          // A labelled toggle: the old icon-only button did not say what it
+          // did or whether it was on.
+          Tooltip(
+            message: 'Flip the text for a beam-splitter glass rig',
+            child: FilterChip(
+              key: const ValueKey('teleprompter_mirror'),
+              selected: _isMirrored,
+              showCheckmark: false,
+              avatar: Icon(
+                Icons.flip_rounded,
+                size: 18,
+                color: _isMirrored ? kAccent : kTextSecondary,
+              ),
+              label: const Text('Mirror'),
+              onSelected: (value) => setState(() => _isMirrored = value),
             ),
           ),
           const SizedBox(width: 8),
@@ -318,7 +328,7 @@ class _TeleprompterScreenState extends State<TeleprompterScreen>
             _formatTime(_position),
             style: const TextStyle(
               color: kAccentSecondary,
-              fontFamily: 'monospace',
+              fontFamily: 'Space Mono',
               fontSize: 12,
               fontWeight: FontWeight.w800,
             ),
@@ -404,8 +414,9 @@ class _TeleprompterScreenState extends State<TeleprompterScreen>
                   '${_speed.toStringAsFixed(2)}×',
                   style: const TextStyle(
                     color: kTextPrimary,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: [FontFeature.tabularFigures()],
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -473,7 +484,8 @@ class _TeleprompterLine extends StatelessWidget {
   Widget build(BuildContext context) {
     return AnimatedOpacity(
       duration: const Duration(milliseconds: 180),
-      opacity: active ? 1 : 0.28,
+      // Upcoming lines must stay readable so the speaker can look ahead.
+      opacity: active ? 1 : 0.6,
       child: Align(
         alignment: Alignment.center,
         child: Text(

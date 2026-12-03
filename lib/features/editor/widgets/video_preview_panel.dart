@@ -870,6 +870,10 @@ class VideoPreviewPanel extends ConsumerStatefulWidget {
   /// Mobile callers retain the legacy touch presentation by default.
   final bool desktopMode;
 
+  /// Offered on the "media is missing" notice so the person can fix the
+  /// source in place instead of hunting for the media pool.
+  final ValueChanged<TimelineClip>? onRelinkRequested;
+
   const VideoPreviewPanel({
     super.key,
     required this.videoPath,
@@ -877,6 +881,7 @@ class VideoPreviewPanel extends ConsumerStatefulWidget {
     this.onFullscreenToggle,
     this.isFullscreen = false,
     this.desktopMode = false,
+    this.onRelinkRequested,
   });
 
   @override
@@ -904,6 +909,7 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
   int? _queuedSeekTransportRevision;
   int _transportRevision = 0;
   String? _previewError;
+  bool _previewErrorIsMissingMedia = false;
   Timer? _playbackTicker;
   final Stopwatch _timelineClock = Stopwatch();
   Duration _timelineClockAnchorElapsed = Duration.zero;
@@ -2385,6 +2391,7 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
       _controllerClip = null;
       _controllerTrack = null;
       _previewError = null;
+      _previewErrorIsMissingMedia = false;
       if (controller?.value.isPlaying == true) {
         await controller!.pause();
       }
@@ -2422,14 +2429,15 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
       _lastBaseFollowerSyncAt = null;
       _lastBaseDriftCorrectionAt = null;
       _previewError = null;
+      _previewErrorIsMissingMedia = false;
       final asset = _cachedAssetForClip(timeline, clip);
       final hasRenderableSource =
           sourcePath != null ||
           asset?.remoteUrl?.isNotEmpty == true ||
           (asset?.metadata['previewUrl'] as String?)?.isNotEmpty == true;
       if (!hasRenderableSource) {
-        _previewError =
-            'Media is missing for "${clip.label}". Relink it first.';
+        _previewError = 'Media for "${clip.label}" is missing.';
+        _previewErrorIsMissingMedia = true;
       }
       final playNow = shouldPlayNow();
       final publishedPosition = !requestIsCurrent()
@@ -2472,7 +2480,8 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
       _lastBaseVolume = null;
       _lastBasePlaybackSpeed = null;
       _lastBaseDriftCorrectionAt = null;
-      _previewError = 'Media is missing for "${clip.label}". Relink it first.';
+      _previewError = 'Media for "${clip.label}" is missing.';
+      _previewErrorIsMissingMedia = true;
       final playNow = shouldPlayNow();
       final publishedPosition = !requestIsCurrent()
           ? ref.read(playbackProvider).position
@@ -2581,6 +2590,7 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
     VideoPlayerController? nextController;
     try {
       _previewError = null;
+      _previewErrorIsMissingMedia = false;
       if (currentController != null) {
         currentController.removeListener(_onPlaybackUpdate);
         // Relinquish widget ownership before the first await. Builds triggered
@@ -2713,6 +2723,7 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
       _lastBaseVolume = null;
       _lastBasePlaybackSpeed = null;
       _previewError = 'This clip could not be decoded on this device.';
+      _previewErrorIsMissingMedia = false;
       final playNow = shouldPlayNow();
       final publishedPosition = !requestIsCurrent()
           ? ref.read(playbackProvider).position
@@ -5295,6 +5306,13 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
                                 ),
                               ),
                             ),
+                          Positioned.fill(
+                            child: GestureDetector(
+                              onTap: _togglePlayPause,
+                              behavior: HitTestBehavior.translucent,
+                              child: const SizedBox.expand(),
+                            ),
+                          ),
                           if (_previewError != null)
                             _CanvasBoundLayer(
                               aspectRatio: previewAspectRatio,
@@ -5326,22 +5344,38 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
                                           _previewError!,
                                           style: const TextStyle(
                                             color: kTextPrimary,
-                                            fontSize: 11,
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
                                           ),
                                         ),
                                       ),
+                                      if (_previewErrorIsMissingMedia &&
+                                          _controllerClip != null &&
+                                          widget.onRelinkRequested != null) ...[
+                                        const SizedBox(width: 10),
+                                        FilledButton.tonal(
+                                          key: const ValueKey(
+                                            'preview_relink_media',
+                                          ),
+                                          style: FilledButton.styleFrom(
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                            ),
+                                          ),
+                                          onPressed: () =>
+                                              widget.onRelinkRequested!(
+                                                _controllerClip!,
+                                              ),
+                                          child: const Text('Relink'),
+                                        ),
+                                      ],
                                     ],
                                   ),
                                 ),
                               ),
                             ),
-                          Positioned.fill(
-                            child: GestureDetector(
-                              onTap: _togglePlayPause,
-                              behavior: HitTestBehavior.translucent,
-                              child: const SizedBox.expand(),
-                            ),
-                          ),
                           if (activeBaseClip != null &&
                               activeBaseTrack != null &&
                               activeBaseClip.supportsTransform)
@@ -6464,7 +6498,7 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
                                               '${SubtitleEntry.formatDisplayTime(playbackState.position)} / '
                                               '${SubtitleEntry.formatDisplayTime(playbackState.duration)}',
                                               style: TextStyle(
-                                                fontFamily: 'SpaceMono',
+                                                fontFamily: 'Space Mono',
                                                 color: kTextSecondary,
                                                 fontSize: compactControls
                                                     ? 10
@@ -6526,13 +6560,13 @@ class _PreviewDiagnosticsOverlay extends StatelessWidget {
   Widget build(BuildContext context) {
     const labelStyle = TextStyle(
       color: Colors.white70,
-      fontFamily: 'SpaceMono',
+      fontFamily: 'Space Mono',
       fontSize: 9,
       height: 1.35,
     );
     const valueStyle = TextStyle(
       color: Colors.white,
-      fontFamily: 'SpaceMono',
+      fontFamily: 'Space Mono',
       fontSize: 9,
       height: 1.35,
       fontWeight: FontWeight.w700,
@@ -6571,7 +6605,7 @@ class _PreviewDiagnosticsOverlay extends StatelessWidget {
                     'PREVIEW DIAGNOSTICS',
                     style: TextStyle(
                       color: kAccent,
-                      fontFamily: 'SpaceMono',
+                      fontFamily: 'Space Mono',
                       fontSize: 9,
                       fontWeight: FontWeight.w800,
                     ),
