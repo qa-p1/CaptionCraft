@@ -86,7 +86,7 @@ class _DiscoverSheetState extends ConsumerState<DiscoverSheet> {
             Container(
               height: 60,
               decoration: const BoxDecoration(
-                color: Color(0xB3101316),
+                color: Color(0xB3111527),
                 border: Border(bottom: BorderSide(color: kBorder)),
               ),
               child: Padding(

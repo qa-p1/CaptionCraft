@@ -231,7 +231,7 @@ class _SubtitleEditModalState extends ConsumerState<SubtitleEditModal> {
               Container(
                 padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
                 decoration: const BoxDecoration(
-                  color: Color(0x7A101316),
+                  color: Color(0x7A111527),
                   border: Border(top: BorderSide(color: kBorder)),
                 ),
                 child: Row(

@@ -4969,7 +4969,7 @@ class _TrackAddBadgeState extends State<_TrackAddBadge> {
             shape: BoxShape.circle,
             border: Border.all(color: kSurface, width: 1.5),
           ),
-          child: const Icon(Icons.add_rounded, color: Colors.white, size: 12),
+          child: const Icon(Icons.add_rounded, color: kOnAccent, size: 12),
         ),
       ),
     );

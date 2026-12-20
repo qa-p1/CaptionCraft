@@ -1221,7 +1221,7 @@ class _CreatorLabScreenState extends ConsumerState<CreatorLabScreen> {
                 width: double.infinity,
                 padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
                 decoration: const BoxDecoration(
-                  color: Color(0xA6101316),
+                  color: Color(0xA6111527),
                   border: Border(top: BorderSide(color: kBorder)),
                 ),
                 child: FilledButton.icon(

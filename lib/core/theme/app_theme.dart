@@ -1,70 +1,205 @@
 import 'package:flutter/material.dart';
 
-// Professional editing-suite palette: neutral graphite, ember, and signal lime.
-const Color kBackground = Color(0xFF080A0C);
-const Color kSurface = Color(0xFF101316);
-const Color kSurfaceElevated = Color(0xFF171B1F);
-const Color kSurfaceHigh = Color(0xFF20262B);
-const Color kSurfaceOverlay = Color(0xFF272D34);
-const Color kAccent = Color(0xFFFF7548);
-const Color kAccentSecondary = Color(0xFFC7F36B);
-const Color kOnAccent = Color(0xFFFFFFFF);
-const Color kTextPrimary = Color(0xFFF3F4F2);
-const Color kTextSecondary = Color(0xFF9BA3A9);
-const Color kTextTertiary = Color(0xFF6F7881);
-const Color kBorder = Color(0xFF2A3036);
-const Color kBorderStrong = Color(0xFF3A424B);
-const Color kSuccess = Color(0xFF6ED69A);
-const Color kWarning = Color(0xFFF3C35A);
-const Color kError = Color(0xFFFF6B68);
-const Color kInfo = Color(0xFF72C7EA);
+// ─────────────────────────────────────────────────────────────────────────────
+// CaptionCraft "Night Set" design system.
+//
+// A grading-suite palette: deep indigo ink instead of flat black, layered
+// surfaces that read like lit panels in a dark room, and one signature colour,
+// Marquee gold, reserved for what is live: the playhead, the selection, the
+// primary action. Every other hue is a track colour, so the timeline reads at
+// a glance: indigo video, mint audio, rose captions, violet titles, sky
+// overlays, orchid effects.
+// ─────────────────────────────────────────────────────────────────────────────
 
+// ─── Base ink & surfaces (darkest → lightest) ───
+const Color kSurfaceSunken = Color(0xFF070912);
+const Color kBackground = Color(0xFF0B0E1A);
+const Color kSurface = Color(0xFF111527);
+const Color kSurfaceElevated = Color(0xFF181D33);
+const Color kSurfaceHigh = Color(0xFF20263F);
+const Color kSurfaceOverlay = Color(0xFF29304D);
+
+// ─── Signature & companion ───
+/// Marquee gold: playhead, selection, primary actions.
+const Color kAccent = Color(0xFFFFC83D);
+
+/// Lumen periwinkle: secondary emphasis, identity and progress.
+const Color kAccentSecondary = Color(0xFFA79BFF);
+
+/// Ink that sits on Marquee gold (about 13:1 contrast).
+const Color kOnAccent = Color(0xFF1B1405);
+const Color kAccentDeep = Color(0xFFE0A41C);
+const Color kAccentContainer = Color(0xFF3A2E0C);
+const Color kOnAccentContainer = Color(0xFFFFE6A6);
+
+// ─── Text ───
+const Color kTextPrimary = Color(0xFFEEF0F8);
+const Color kTextSecondary = Color(0xFFA3A9C4);
+const Color kTextTertiary = Color(0xFF7E85A4);
+
+// ─── Lines ───
+const Color kBorder = Color(0xFF262C47);
+const Color kBorderStrong = Color(0xFF363E61);
+
+/// A faint top-edge light that makes raised panels read as lit glass.
+const Color kHighlightEdge = Color(0x14FFFFFF);
+
+// ─── Semantic ───
+const Color kSuccess = Color(0xFF4FDB9C);
+const Color kWarning = Color(0xFFFFA04D);
+const Color kError = Color(0xFFFF5F75);
+const Color kInfo = Color(0xFF66B8FF);
+
+// ─── Track colours (stroke, fill) ───
+const Color kTrackVideo = Color(0xFF7D93FF);
+const Color kTrackVideoFill = Color(0xFF1D2858);
+const Color kTrackAudio = Color(0xFF41D9B4);
+const Color kTrackAudioFill = Color(0xFF0E3638);
+const Color kTrackCaption = Color(0xFFFF89AC);
+const Color kTrackCaptionFill = Color(0xFF451D34);
+const Color kTrackText = Color(0xFFB79FFF);
+const Color kTrackTextFill = Color(0xFF2C2256);
+const Color kTrackOverlay = Color(0xFF5DC4FF);
+const Color kTrackOverlayFill = Color(0xFF113350);
+const Color kTrackEffect = Color(0xFFEE8CFF);
+const Color kTrackEffectFill = Color(0xFF3E1C47);
+
+// ─── Type ───
 const String kFontFamily = 'Inter';
+const String kDisplayFontFamily = 'Montserrat';
 const String kMonoFontFamily = 'Space Mono';
 
+// ─── Shape ───
+const double kRadiusXSmall = 5;
 const double kRadiusSmall = 8;
-const double kRadiusMedium = 12;
+const double kRadiusMedium = 11;
 const double kRadiusLarge = 16;
-const double kRadiusSheet = 26;
+const double kRadiusXLarge = 22;
+const double kRadiusSheet = 24;
+
+/// Spacing scale (4-pt grid).
+class AppSpace {
+  AppSpace._();
+
+  static const double xxs = 2;
+  static const double xs = 4;
+  static const double sm = 8;
+  static const double md = 12;
+  static const double lg = 16;
+  static const double xl = 24;
+  static const double xxl = 32;
+  static const double xxxl = 48;
+}
+
+/// Motion tokens. Interface motion answers an action; nothing loops.
+class AppMotion {
+  AppMotion._();
+
+  static const Duration instant = Duration(milliseconds: 90);
+  static const Duration fast = Duration(milliseconds: 140);
+  static const Duration base = Duration(milliseconds: 200);
+  static const Duration slow = Duration(milliseconds: 300);
+  static const Duration emphasized = Duration(milliseconds: 420);
+
+  static const Curve standard = Curves.easeOutCubic;
+  static const Curve emphasizedCurve = Cubic(0.2, 0, 0, 1);
+  static const Curve exit = Curves.easeInCubic;
+  static const Curve spring = Curves.easeOutBack;
+}
+
+/// Elevation recipes: soft ink shadows.
+class AppShadows {
+  AppShadows._();
+
+  static const List<BoxShadow> raised = [
+    BoxShadow(color: Color(0x52000008), blurRadius: 18, offset: Offset(0, 8)),
+  ];
+
+  static const List<BoxShadow> floating = [
+    BoxShadow(color: Color(0x73000008), blurRadius: 36, offset: Offset(0, 18)),
+    BoxShadow(color: Color(0x33000008), blurRadius: 6, offset: Offset(0, 2)),
+  ];
+
+  static List<BoxShadow> accentGlow([double strength = 1]) => [
+    BoxShadow(
+      color: kAccent.withValues(alpha: 0.26 * strength),
+      blurRadius: 22 * strength,
+      offset: Offset(0, 8 * strength),
+    ),
+  ];
+}
+
+/// Shared gradients for lit panels and the signature gold.
+class AppDecor {
+  AppDecor._();
+
+  static const LinearGradient panelSheen = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [Color(0xFF161B31), kSurface],
+    stops: [0, 0.6],
+  );
+
+  static const LinearGradient accentSweep = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFFFFDA6B), kAccent, kAccentDeep],
+    stops: [0, 0.45, 1],
+  );
+
+  static const BorderSide focusRing = BorderSide(color: kAccent, width: 1.6);
+}
 
 class AppTheme {
   AppTheme._();
 
+  static const TextStyle _display = TextStyle(
+    fontFamily: kDisplayFontFamily,
+    fontWeight: FontWeight.w800,
+    color: kTextPrimary,
+  );
+
+  static WidgetStateProperty<Color?> _overlayFor(Color base) =>
+      WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.pressed)) {
+          return base.withValues(alpha: 0.16);
+        }
+        if (states.contains(WidgetState.hovered)) {
+          return base.withValues(alpha: 0.08);
+        }
+        if (states.contains(WidgetState.focused)) {
+          return base.withValues(alpha: 0.12);
+        }
+        return null;
+      });
+
   static ThemeData get darkTheme {
     final baseTextTheme = ThemeData.dark(useMaterial3: true).textTheme
         .apply(
-          fontFamily: 'Inter',
+          fontFamily: kFontFamily,
           bodyColor: kTextPrimary,
           displayColor: kTextPrimary,
         )
         .copyWith(
-          displayLarge: const TextStyle(
-            fontFamily: kFontFamily,
-            fontSize: 48,
-            height: 1.02,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -1.8,
+          displayLarge: _display.copyWith(
+            fontSize: 50,
+            height: 1.0,
+            letterSpacing: -1.6,
           ),
-          displayMedium: const TextStyle(
-            fontFamily: kFontFamily,
+          displayMedium: _display.copyWith(
             fontSize: 38,
-            height: 1.05,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -1.25,
+            height: 1.04,
+            letterSpacing: -1.1,
           ),
-          headlineLarge: const TextStyle(
-            fontFamily: kFontFamily,
+          headlineLarge: _display.copyWith(
             fontSize: 30,
             height: 1.1,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.8,
+            letterSpacing: -0.7,
           ),
-          headlineMedium: const TextStyle(
-            fontFamily: kFontFamily,
+          headlineMedium: _display.copyWith(
             fontSize: 24,
             height: 1.15,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.55,
+            letterSpacing: -0.45,
           ),
           titleLarge: const TextStyle(
             fontFamily: kFontFamily,
@@ -129,53 +264,65 @@ class AppTheme {
         ).copyWith(
           primary: kAccent,
           onPrimary: kOnAccent,
-          primaryContainer: const Color(0xFF442114),
-          onPrimaryContainer: const Color(0xFFFFD8C9),
+          primaryContainer: kAccentContainer,
+          onPrimaryContainer: kOnAccentContainer,
           secondary: kAccentSecondary,
-          onSecondary: const Color(0xFF171C0D),
-          secondaryContainer: const Color(0xFF293516),
-          onSecondaryContainer: const Color(0xFFE3FFAA),
+          onSecondary: const Color(0xFF15113A),
+          secondaryContainer: const Color(0xFF2A2557),
+          onSecondaryContainer: const Color(0xFFE2DDFF),
+          tertiary: kTrackAudio,
+          onTertiary: const Color(0xFF032420),
           surface: kSurface,
           onSurface: kTextPrimary,
-          surfaceContainerLowest: kBackground,
+          onSurfaceVariant: kTextSecondary,
+          surfaceContainerLowest: kSurfaceSunken,
           surfaceContainerLow: kSurface,
           surfaceContainer: kSurfaceElevated,
           surfaceContainerHigh: kSurfaceHigh,
-          outline: kBorder,
+          surfaceContainerHighest: kSurfaceOverlay,
+          outline: kBorderStrong,
           outlineVariant: kBorder,
-          scrim: Colors.black,
+          scrim: const Color(0xFF03040A),
+          inverseSurface: kTextPrimary,
+          onInverseSurface: kBackground,
         );
+
+    final focusedSide = WidgetStateProperty.resolveWith<BorderSide?>(
+      (states) =>
+          states.contains(WidgetState.focused) ? AppDecor.focusRing : null,
+    );
 
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
-      fontFamily: 'Inter',
+      fontFamily: kFontFamily,
       scaffoldBackgroundColor: kBackground,
+      canvasColor: kSurface,
       primaryColor: kAccent,
       colorScheme: scheme,
       textTheme: baseTextTheme,
       splashFactory: InkRipple.splashFactory,
       splashColor: kAccent.withValues(alpha: 0.08),
-      highlightColor: Colors.white.withValues(alpha: 0.035),
-      hoverColor: Colors.white.withValues(alpha: 0.045),
-      focusColor: kAccent.withValues(alpha: 0.12),
+      highlightColor: Colors.white.withValues(alpha: 0.03),
+      hoverColor: const Color(0xFF8C9BFF).withValues(alpha: 0.06),
+      focusColor: kAccent.withValues(alpha: 0.14),
       visualDensity: const VisualDensity(horizontal: -0.25, vertical: -0.25),
-      appBarTheme: AppBarTheme(
+      appBarTheme: const AppBarTheme(
         backgroundColor: kBackground,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
         toolbarHeight: 60,
-        titleTextStyle: const TextStyle(
-          fontFamily: 'Inter',
+        titleTextStyle: TextStyle(
+          fontFamily: kFontFamily,
           color: kTextPrimary,
           fontSize: 17,
           fontWeight: FontWeight.w700,
           letterSpacing: -0.25,
         ),
-        iconTheme: const IconThemeData(color: kTextPrimary),
-        actionsIconTheme: const IconThemeData(color: kTextPrimary),
+        iconTheme: IconThemeData(color: kTextPrimary),
+        actionsIconTheme: IconThemeData(color: kTextPrimary),
       ),
       cardTheme: CardThemeData(
         color: kSurface,
@@ -190,21 +337,26 @@ class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: kSurfaceElevated,
-        hintStyle: TextStyle(
+        hoverColor: kSurfaceHigh.withValues(alpha: 0.6),
+        hintStyle: const TextStyle(
           fontFamily: kFontFamily,
-          color: kTextSecondary,
+          color: kTextTertiary,
           fontSize: 14,
         ),
-        labelStyle: TextStyle(
+        labelStyle: const TextStyle(
           fontFamily: kFontFamily,
           color: kTextSecondary,
           fontSize: 13,
         ),
-        floatingLabelStyle: TextStyle(
+        floatingLabelStyle: const TextStyle(
           fontFamily: kFontFamily,
           color: kAccent,
           fontSize: 13,
           fontWeight: FontWeight.w600,
+        ),
+        prefixIconColor: WidgetStateColor.resolveWith(
+          (states) =>
+              states.contains(WidgetState.focused) ? kAccent : kTextSecondary,
         ),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 15,
@@ -220,7 +372,7 @@ class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(kRadiusMedium),
-          borderSide: const BorderSide(color: kAccent, width: 1.4),
+          borderSide: const BorderSide(color: kAccent, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(kRadiusMedium),
@@ -228,79 +380,105 @@ class AppTheme {
         ),
         focusedErrorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(kRadiusMedium),
-          borderSide: const BorderSide(color: kError, width: 1.4),
+          borderSide: const BorderSide(color: kError, width: 1.5),
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: kAccent,
           foregroundColor: kOnAccent,
+          disabledBackgroundColor: kSurfaceHigh,
+          disabledForegroundColor: kTextTertiary,
           elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(kRadiusMedium),
           ),
           minimumSize: const Size(48, 46),
+          animationDuration: AppMotion.fast,
           textStyle: const TextStyle(
             fontFamily: kFontFamily,
             fontSize: 13,
             fontWeight: FontWeight.w700,
           ),
-        ),
+        ).copyWith(overlayColor: _overlayFor(kOnAccent), side: focusedSide),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: kAccent,
           foregroundColor: kOnAccent,
+          disabledBackgroundColor: kSurfaceHigh,
+          disabledForegroundColor: kTextTertiary,
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(kRadiusMedium),
           ),
           minimumSize: const Size(48, 44),
+          animationDuration: AppMotion.fast,
           textStyle: const TextStyle(
             fontFamily: kFontFamily,
             fontWeight: FontWeight.w700,
+            letterSpacing: -0.05,
           ),
-        ),
+        ).copyWith(overlayColor: _overlayFor(kOnAccent)),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          foregroundColor: kTextPrimary,
-          side: const BorderSide(color: kBorder),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(kRadiusMedium),
-          ),
-          minimumSize: const Size(48, 44),
-          textStyle: const TextStyle(
-            fontFamily: kFontFamily,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
+        style:
+            OutlinedButton.styleFrom(
+              foregroundColor: kTextPrimary,
+              backgroundColor: kSurfaceElevated.withValues(alpha: 0.4),
+              disabledForegroundColor: kTextTertiary,
+              side: const BorderSide(color: kBorderStrong),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(kRadiusMedium),
+              ),
+              minimumSize: const Size(48, 44),
+              animationDuration: AppMotion.fast,
+              textStyle: const TextStyle(
+                fontFamily: kFontFamily,
+                fontWeight: FontWeight.w600,
+              ),
+            ).copyWith(
+              overlayColor: _overlayFor(kTextPrimary),
+              side: WidgetStateProperty.resolveWith(
+                (states) => states.contains(WidgetState.focused)
+                    ? AppDecor.focusRing
+                    : states.contains(WidgetState.hovered)
+                    ? const BorderSide(color: Color(0xFF4A5380))
+                    : states.contains(WidgetState.disabled)
+                    ? const BorderSide(color: kBorder)
+                    : const BorderSide(color: kBorderStrong),
+              ),
+            ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: kAccent,
+          disabledForegroundColor: kTextTertiary,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(kRadiusSmall),
           ),
           minimumSize: const Size(40, 40),
+          animationDuration: AppMotion.fast,
           textStyle: const TextStyle(
             fontFamily: kFontFamily,
             fontSize: 13,
             fontWeight: FontWeight.w700,
           ),
-        ),
+        ).copyWith(overlayColor: _overlayFor(kAccent)),
       ),
       iconButtonTheme: IconButtonThemeData(
         style: IconButton.styleFrom(
           foregroundColor: kTextPrimary,
           backgroundColor: Colors.transparent,
-          highlightColor: kAccent.withValues(alpha: 0.1),
+          disabledForegroundColor: kTextTertiary.withValues(alpha: 0.6),
+          highlightColor: kAccent.withValues(alpha: 0.12),
+          animationDuration: AppMotion.fast,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(kRadiusSmall),
           ),
-        ),
+        ).copyWith(side: focusedSide),
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(
@@ -316,7 +494,8 @@ class AppTheme {
                 ? kAccent
                 : kTextPrimary,
           ),
-          side: const WidgetStatePropertyAll(BorderSide(color: kBorder)),
+          overlayColor: _overlayFor(kAccent),
+          side: const WidgetStatePropertyAll(BorderSide(color: kBorderStrong)),
           textStyle: const WidgetStatePropertyAll(
             TextStyle(
               fontFamily: kFontFamily,
@@ -328,19 +507,20 @@ class AppTheme {
       ),
       chipTheme: ChipThemeData(
         backgroundColor: kSurfaceElevated,
-        selectedColor: kAccent.withValues(alpha: 0.15),
+        selectedColor: kAccent.withValues(alpha: 0.16),
         disabledColor: kSurfaceElevated.withValues(alpha: 0.5),
+        checkmarkColor: kAccent,
         side: const BorderSide(color: kBorder),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(kRadiusSmall),
         ),
-        labelStyle: TextStyle(
+        labelStyle: const TextStyle(
           fontFamily: kFontFamily,
           color: kTextSecondary,
           fontSize: 12,
           fontWeight: FontWeight.w600,
         ),
-        secondaryLabelStyle: TextStyle(
+        secondaryLabelStyle: const TextStyle(
           fontFamily: kFontFamily,
           color: kAccent,
           fontSize: 12,
@@ -350,24 +530,38 @@ class AppTheme {
       ),
       sliderTheme: SliderThemeData(
         activeTrackColor: kAccent,
-        inactiveTrackColor: kBorder,
+        inactiveTrackColor: kBorderStrong,
         thumbColor: kAccent,
-        overlayColor: kAccent.withValues(alpha: 0.12),
+        overlayColor: kAccent.withValues(alpha: 0.14),
+        valueIndicatorColor: kSurfaceOverlay,
+        valueIndicatorTextStyle: const TextStyle(
+          fontFamily: kFontFamily,
+          color: kTextPrimary,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+        ),
         trackHeight: 3.5,
-        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6.5),
+        thumbShape: const RoundSliderThumbShape(
+          enabledThumbRadius: 7,
+          elevation: 2,
+          pressedElevation: 4,
+        ),
         overlayShape: const RoundSliderOverlayShape(overlayRadius: 15),
       ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith(
-          (states) =>
-              states.contains(WidgetState.selected) ? kAccent : kTextSecondary,
+          (states) => states.contains(WidgetState.selected)
+              ? kOnAccent
+              : kTextSecondary,
         ),
         trackColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.selected)
-              ? kAccent.withValues(alpha: 0.35)
-              : kSurfaceHigh,
+          (states) =>
+              states.contains(WidgetState.selected) ? kAccent : kSurfaceHigh,
         ),
-        trackOutlineColor: WidgetStateProperty.all(kBorder),
+        trackOutlineColor: WidgetStateProperty.resolveWith(
+          (states) =>
+              states.contains(WidgetState.selected) ? kAccent : kBorderStrong,
+        ),
       ),
       checkboxTheme: CheckboxThemeData(
         visualDensity: VisualDensity.compact,
@@ -388,6 +582,8 @@ class AppTheme {
       listTileTheme: const ListTileThemeData(
         iconColor: kTextSecondary,
         textColor: kTextPrimary,
+        selectedColor: kAccent,
+        selectedTileColor: Color(0x1AFFC83D),
         contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 2),
         minTileHeight: 48,
         minLeadingWidth: 28,
@@ -395,18 +591,22 @@ class AppTheme {
           borderRadius: BorderRadius.all(Radius.circular(kRadiusMedium)),
         ),
       ),
-      tabBarTheme: const TabBarThemeData(
-        indicatorColor: kAccent,
+      tabBarTheme: TabBarThemeData(
+        indicator: const UnderlineTabIndicator(
+          borderSide: BorderSide(color: kAccent, width: 2.5),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(3)),
+        ),
         dividerColor: kBorder,
         labelColor: kTextPrimary,
         unselectedLabelColor: kTextSecondary,
         indicatorSize: TabBarIndicatorSize.label,
-        labelStyle: TextStyle(
+        overlayColor: _overlayFor(kAccent),
+        labelStyle: const TextStyle(
           fontFamily: kFontFamily,
           fontSize: 12,
           fontWeight: FontWeight.w700,
         ),
-        unselectedLabelStyle: TextStyle(
+        unselectedLabelStyle: const TextStyle(
           fontFamily: kFontFamily,
           fontSize: 12,
           fontWeight: FontWeight.w600,
@@ -417,7 +617,7 @@ class AppTheme {
         elevation: 0,
         backgroundColor: kSurface,
         surfaceTintColor: Colors.transparent,
-        indicatorColor: kAccent.withValues(alpha: 0.14),
+        indicatorColor: kAccent.withValues(alpha: 0.16),
         iconTheme: WidgetStateProperty.resolveWith(
           (states) => IconThemeData(
             color: states.contains(WidgetState.selected)
@@ -442,29 +642,35 @@ class AppTheme {
       floatingActionButtonTheme: const FloatingActionButtonThemeData(
         backgroundColor: kAccent,
         foregroundColor: kOnAccent,
-        elevation: 4,
-        focusElevation: 5,
-        hoverElevation: 5,
-        highlightElevation: 2,
+        elevation: 6,
+        focusElevation: 6,
+        hoverElevation: 8,
+        highlightElevation: 3,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(15)),
+          borderRadius: BorderRadius.all(Radius.circular(18)),
         ),
       ),
       scrollbarTheme: ScrollbarThemeData(
         thumbColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.dragged)
+              ? kTextTertiary
+              : states.contains(WidgetState.hovered)
               ? kBorderStrong
-              : kBorder.withValues(alpha: 0.8),
+              : kBorder,
         ),
         radius: const Radius.circular(99),
-        thickness: const WidgetStatePropertyAll(4),
+        thickness: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.hovered) ? 6 : 4,
+        ),
         crossAxisMargin: 3,
       ),
       bottomSheetTheme: const BottomSheetThemeData(
         backgroundColor: kSurface,
         modalBackgroundColor: Colors.transparent,
+        modalBarrierColor: Color(0x9903040A),
         surfaceTintColor: Colors.transparent,
         showDragHandle: false,
+        dragHandleColor: kBorderStrong,
         elevation: 0,
         modalElevation: 0,
         shape: RoundedRectangleBorder(
@@ -474,17 +680,18 @@ class AppTheme {
         ),
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: kSurfaceHigh,
-        contentTextStyle: TextStyle(
+        backgroundColor: kSurfaceOverlay,
+        contentTextStyle: const TextStyle(
           fontFamily: kFontFamily,
           color: kTextPrimary,
           fontSize: 13,
+          fontWeight: FontWeight.w500,
         ),
-        actionTextColor: kAccentSecondary,
-        elevation: 12,
+        actionTextColor: kAccent,
+        elevation: 14,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(kRadiusMedium),
-          side: const BorderSide(color: kBorder),
+          side: const BorderSide(color: kBorderStrong),
         ),
         behavior: SnackBarBehavior.floating,
       ),
@@ -492,10 +699,12 @@ class AppTheme {
       dialogTheme: DialogThemeData(
         backgroundColor: kSurface,
         surfaceTintColor: Colors.transparent,
-        elevation: 18,
+        barrierColor: const Color(0xA603040A),
+        elevation: 24,
+        shadowColor: const Color(0xFF000008),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: kBorder),
+          borderRadius: BorderRadius.circular(kRadiusXLarge),
+          side: const BorderSide(color: kBorderStrong),
         ),
         titleTextStyle: const TextStyle(
           fontFamily: kFontFamily,
@@ -515,10 +724,11 @@ class AppTheme {
       popupMenuTheme: PopupMenuThemeData(
         color: kSurfaceHigh,
         surfaceTintColor: Colors.transparent,
-        elevation: 12,
+        elevation: 16,
+        shadowColor: const Color(0xFF000008),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(kRadiusMedium),
-          side: const BorderSide(color: kBorder),
+          side: const BorderSide(color: kBorderStrong),
         ),
         textStyle: const TextStyle(
           fontFamily: kFontFamily,
@@ -532,13 +742,15 @@ class AppTheme {
       tooltipTheme: TooltipThemeData(
         decoration: BoxDecoration(
           color: kSurfaceOverlay,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(7),
           border: Border.all(color: kBorderStrong),
+          boxShadow: AppShadows.raised,
         ),
         textStyle: const TextStyle(
           fontFamily: kFontFamily,
           color: kTextPrimary,
           fontSize: 11,
+          fontWeight: FontWeight.w500,
         ),
         waitDuration: const Duration(milliseconds: 450),
       ),
@@ -546,6 +758,15 @@ class AppTheme {
         color: kAccent,
         linearTrackColor: kBorder,
         circularTrackColor: kBorder,
+      ),
+      textSelectionTheme: TextSelectionThemeData(
+        cursorColor: kAccent,
+        selectionColor: kAccent.withValues(alpha: 0.3),
+        selectionHandleColor: kAccent,
+      ),
+      badgeTheme: const BadgeThemeData(
+        backgroundColor: kAccent,
+        textColor: kOnAccent,
       ),
     );
   }

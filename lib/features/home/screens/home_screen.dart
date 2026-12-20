@@ -1185,93 +1185,109 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     return Scaffold(
       backgroundColor: kBackground,
-      body: SafeArea(
-        bottom: false,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final horizontalPadding = constraints.maxWidth >= 900 ? 32.0 : 16.0;
-            final projects = _visibleProjects;
-            return RefreshIndicator(
-              onRefresh: _loadData,
-              color: kAccent,
-              backgroundColor: kSurfaceHigh,
-              edgeOffset: 76,
-              child: CustomScrollView(
-                controller: _scrollController,
-                physics: const AlwaysScrollableScrollPhysics(
-                  parent: BouncingScrollPhysics(),
-                ),
-                slivers: [
-                  SliverToBoxAdapter(
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 1320),
-                        child: Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            horizontalPadding,
-                            12,
-                            horizontalPadding,
-                            0,
-                          ),
-                          child: Column(
-                            children: [
-                              _buildTopBar(user),
-                              if (_isCreatingProject) ...[
-                                const SizedBox(height: 12),
-                                const _NoticeBanner(
-                                  icon: Icons.video_settings_rounded,
-                                  color: kAccentSecondary,
-                                  message:
-                                      'Securing imported media and building the timeline…',
-                                  action: SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: kAccentSecondary,
+      body: DecoratedBox(
+        // One quiet light source above the studio; painted once.
+        decoration: const BoxDecoration(
+          gradient: RadialGradient(
+            center: Alignment(-0.6, -1.25),
+            radius: 1.25,
+            colors: [Color(0xFF171D47), kBackground],
+            stops: [0, 1],
+          ),
+        ),
+        child: SafeArea(
+          bottom: false,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final horizontalPadding = constraints.maxWidth >= 900
+                  ? 32.0
+                  : 16.0;
+              final projects = _visibleProjects;
+              return RefreshIndicator(
+                onRefresh: _loadData,
+                color: kAccent,
+                backgroundColor: kSurfaceHigh,
+                edgeOffset: 76,
+                child: CustomScrollView(
+                  controller: _scrollController,
+                  physics: const AlwaysScrollableScrollPhysics(
+                    parent: BouncingScrollPhysics(),
+                  ),
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 1320),
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              horizontalPadding,
+                              12,
+                              horizontalPadding,
+                              0,
+                            ),
+                            child: Column(
+                              children: [
+                                _buildTopBar(user),
+                                if (_isCreatingProject) ...[
+                                  const SizedBox(height: 12),
+                                  const _NoticeBanner(
+                                    icon: Icons.video_settings_rounded,
+                                    color: kAccentSecondary,
+                                    message:
+                                        'Securing imported media and building the timeline…',
+                                    action: SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: kAccentSecondary,
+                                      ),
                                     ),
                                   ),
-                                ),
+                                ],
+                                const SizedBox(height: 18),
+                                _buildCreateSection(constraints.maxWidth),
+                                if (_guestProjectsToAdopt.isNotEmpty) ...[
+                                  const SizedBox(height: 12),
+                                  _buildAdoptBanner(),
+                                ],
+                                if (_loadWarning != null) ...[
+                                  const SizedBox(height: 12),
+                                  _buildLoadWarning(),
+                                ],
+                                const SizedBox(height: 26),
+                                _buildLibraryHeader(),
+                                const SizedBox(height: 13),
                               ],
-                              const SizedBox(height: 18),
-                              _buildCreateSection(constraints.maxWidth),
-                              if (_guestProjectsToAdopt.isNotEmpty) ...[
-                                const SizedBox(height: 12),
-                                _buildAdoptBanner(),
-                              ],
-                              if (_loadWarning != null) ...[
-                                const SizedBox(height: 12),
-                                _buildLoadWarning(),
-                              ],
-                              const SizedBox(height: 26),
-                              _buildLibraryHeader(),
-                              const SizedBox(height: 13),
-                            ],
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                  if (_isLoadingProjects)
-                    _buildLoadingSliver(constraints.maxWidth, horizontalPadding)
-                  else if (_projects.isEmpty)
-                    SliverToBoxAdapter(child: _buildEmptyState())
-                  else if (projects.isEmpty)
-                    SliverFillRemaining(
-                      hasScrollBody: false,
-                      child: _buildNoResults(),
-                    )
-                  else
-                    _buildProjectsSliver(
-                      projects,
-                      constraints.maxWidth,
-                      horizontalPadding,
-                    ),
-                  const SliverToBoxAdapter(child: SizedBox(height: 110)),
-                ],
-              ),
-            );
-          },
+                    if (_isLoadingProjects)
+                      _buildLoadingSliver(
+                        constraints.maxWidth,
+                        horizontalPadding,
+                      )
+                    else if (_projects.isEmpty)
+                      SliverToBoxAdapter(child: _buildEmptyState())
+                    else if (projects.isEmpty)
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: _buildNoResults(),
+                      )
+                    else
+                      _buildProjectsSliver(
+                        projects,
+                        constraints.maxWidth,
+                        horizontalPadding,
+                      ),
+                    const SliverToBoxAdapter(child: SizedBox(height: 110)),
+                  ],
+                ),
+              );
+            },
+          ),
         ),
       ),
       floatingActionButton: AnimatedScale(
@@ -1569,10 +1585,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   Text(
                     'Projects',
                     style: TextStyle(
+                      fontFamily: kDisplayFontFamily,
                       color: kTextPrimary,
-                      fontSize: 20,
+                      fontSize: 22,
+                      height: 1.15,
                       fontWeight: FontWeight.w800,
-                      letterSpacing: -0.5,
+                      letterSpacing: -0.6,
                     ),
                   ),
                   Text(
@@ -1635,7 +1653,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 14),
                 decoration: BoxDecoration(
                   color: kSurfaceElevated,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(kRadiusMedium),
                   border: Border.all(color: kBorder),
                 ),
                 child: Row(
@@ -1678,8 +1696,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: kSurfaceElevated,
-        borderRadius: BorderRadius.circular(10),
+        color: kSurfaceSunken,
+        borderRadius: BorderRadius.circular(kRadiusMedium),
         border: Border.all(color: kBorder),
       ),
       child: Row(
@@ -1781,7 +1799,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             child: Container(
               decoration: BoxDecoration(
                 color: kSurface,
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(kRadiusLarge - 2),
                 border: Border.all(color: kBorder),
               ),
             ),
@@ -1820,8 +1838,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [Colors.transparent, Color(0x99000000)],
-              stops: [0.55, 1],
+              colors: [Colors.transparent, Color(0x99050712)],
+              stops: [0.5, 1],
             ),
           ),
         ),
@@ -1833,7 +1851,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         if (isVideoMissing)
           Positioned.fill(
             child: Material(
-              color: kBackground.withValues(alpha: 0.82),
+              color: kSurfaceSunken.withValues(alpha: 0.86),
               child: InkWell(
                 onTap: isBusy
                     ? null
@@ -1896,7 +1914,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     color: kTextPrimary,
                     fontWeight: FontWeight.w700,
                     fontSize: 14,
-                    letterSpacing: -0.2,
+                    letterSpacing: -0.25,
                   ),
                 ),
               ),
@@ -2004,40 +2022,43 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ],
     );
 
-    return Material(
-      color: kSurface,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: kBorder),
-      ),
-      child: InkWell(
-        onTap: isBusy ? null : () => _openEditor(project),
-        onLongPress: isBusy
-            ? null
-            : () => unawaited(_showProjectActionSheet(project)),
-        child: isList
-            ? Row(
-                children: [
-                  AspectRatio(aspectRatio: 16 / 9, child: thumbnail),
-                  Expanded(child: information),
-                  menu,
-                ],
-              )
-            : Column(
-                children: [
-                  Expanded(child: thumbnail),
-                  SizedBox(
-                    height: _gridInfoHeight,
-                    child: Row(
-                      children: [
-                        Expanded(child: information),
-                        menu,
-                      ],
+    return _HoverLift(
+      builder: (hovered) => Material(
+        color: hovered ? kSurfaceElevated : kSurface,
+        clipBehavior: Clip.antiAlias,
+        animationDuration: AppMotion.fast,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(kRadiusLarge - 2),
+          side: BorderSide(color: hovered ? kBorderStrong : kBorder),
+        ),
+        child: InkWell(
+          onTap: isBusy ? null : () => _openEditor(project),
+          onLongPress: isBusy
+              ? null
+              : () => unawaited(_showProjectActionSheet(project)),
+          child: isList
+              ? Row(
+                  children: [
+                    AspectRatio(aspectRatio: 16 / 9, child: thumbnail),
+                    Expanded(child: information),
+                    menu,
+                  ],
+                )
+              : Column(
+                  children: [
+                    Expanded(child: thumbnail),
+                    SizedBox(
+                      height: _gridInfoHeight,
+                      child: Row(
+                        children: [
+                          Expanded(child: information),
+                          menu,
+                        ],
+                      ),
                     ),
-                  ),
-                ],
-              ),
+                  ],
+                ),
+        ),
       ),
     );
   }
@@ -2133,9 +2154,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 'Your first frame starts here',
                 textAlign: TextAlign.center,
                 style: TextStyle(
+                  fontFamily: kDisplayFontFamily,
                   color: kTextPrimary,
                   fontSize: 24,
-                  fontWeight: FontWeight.w900,
+                  height: 1.15,
+                  fontWeight: FontWeight.w800,
                   letterSpacing: -0.7,
                 ),
               ),
@@ -2256,12 +2279,17 @@ class _ViewButton extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(7),
-        child: Container(
+        child: AnimatedContainer(
+          duration: AppMotion.fast,
+          curve: AppMotion.standard,
           width: 34,
           height: 34,
           decoration: BoxDecoration(
             color: selected ? kSurfaceHigh : Colors.transparent,
             borderRadius: BorderRadius.circular(7),
+            border: Border.all(
+              color: selected ? kBorderStrong : Colors.transparent,
+            ),
           ),
           child: Icon(
             icon,
@@ -2284,15 +2312,16 @@ class _TinyBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.72),
-        borderRadius: BorderRadius.circular(5),
+        color: kSurfaceSunken.withValues(alpha: 0.82),
+        borderRadius: BorderRadius.circular(kRadiusXSmall),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
       ),
       child: Text(
         label,
         style: const TextStyle(
           fontFamily: kMonoFontFamily,
-          color: Colors.white,
-          fontSize: 11,
+          color: kTextPrimary,
+          fontSize: 10.5,
           fontWeight: FontWeight.w700,
         ),
       ),
@@ -2301,6 +2330,9 @@ class _TinyBadge extends StatelessWidget {
 }
 
 /// The primary action on Home: a large, thumb-friendly create target.
+///
+/// It is the one Marquee-gold surface on the screen. A faint ink timeline
+/// sketched into its right side ties the call to action to what it opens.
 class _NewProjectCard extends StatelessWidget {
   const _NewProjectCard({required this.busy, required this.onTap});
 
@@ -2309,82 +2341,212 @@ class _NewProjectCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      key: const ValueKey('home_new_project'),
-      borderRadius: BorderRadius.circular(18),
-      clipBehavior: Clip.antiAlias,
-      color: kAccent,
-      child: InkWell(
-        onTap: onTap,
-        child: Ink(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [Color(0xFFFF8A5C), Color(0xFFF2582C)],
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
-            child: Row(
+    return _HoverLift(
+      lift: 2,
+      glow: true,
+      builder: (hovered) => Material(
+        key: const ValueKey('home_new_project'),
+        borderRadius: BorderRadius.circular(kRadiusXLarge),
+        clipBehavior: Clip.antiAlias,
+        color: kAccent,
+        child: InkWell(
+          onTap: onTap,
+          splashColor: kOnAccent.withValues(alpha: 0.12),
+          highlightColor: kOnAccent.withValues(alpha: 0.06),
+          child: Ink(
+            decoration: const BoxDecoration(gradient: AppDecor.accentSweep),
+            child: Stack(
               children: [
-                Container(
-                  width: 52,
-                  height: 52,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(15),
+                const Positioned.fill(
+                  child: IgnorePointer(
+                    child: CustomPaint(painter: _MarqueeTimelinePainter()),
                   ),
-                  child: busy
-                      ? const Padding(
-                          padding: EdgeInsets.all(15),
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.4,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Icon(
-                          Icons.add_rounded,
-                          color: Colors.white,
-                          size: 32,
-                        ),
                 ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
+                  child: Row(
                     children: [
-                      Text(
-                        busy ? 'Building timeline…' : 'New project',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.4,
+                      Container(
+                        width: 54,
+                        height: 54,
+                        decoration: BoxDecoration(
+                          color: kOnAccent,
+                          borderRadius: BorderRadius.circular(16),
+                          boxShadow: [
+                            BoxShadow(
+                              color: kOnAccent.withValues(alpha: 0.16),
+                              blurRadius: 10,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: busy
+                            ? const Padding(
+                                padding: EdgeInsets.all(16),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.4,
+                                  color: kAccent,
+                                ),
+                              )
+                            : const Icon(
+                                Icons.add_rounded,
+                                color: kAccent,
+                                size: 32,
+                              ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              busy ? 'Building timeline…' : 'New project',
+                              style: const TextStyle(
+                                fontFamily: kDisplayFontFamily,
+                                color: kOnAccent,
+                                fontSize: 21,
+                                height: 1.1,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.6,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              busy
+                                  ? 'Copying media into your project'
+                                  : 'Import videos, photos or GIFs',
+                              style: TextStyle(
+                                color: kOnAccent.withValues(alpha: 0.78),
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 3),
-                      Text(
-                        busy
-                            ? 'Copying media into your project'
-                            : 'Import videos, photos or GIFs',
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.86),
-                          fontSize: 13.5,
+                      AnimatedSlide(
+                        duration: AppMotion.base,
+                        curve: AppMotion.standard,
+                        offset: Offset(hovered ? 0.12 : 0, 0),
+                        child: Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: kOnAccent.withValues(alpha: 0.1),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: kOnAccent.withValues(alpha: 0.22),
+                            ),
+                          ),
+                          child: const Icon(
+                            Icons.arrow_forward_rounded,
+                            color: kOnAccent,
+                            size: 20,
+                          ),
                         ),
                       ),
                     ],
                   ),
                 ),
-                Icon(
-                  Icons.arrow_forward_rounded,
-                  color: Colors.white.withValues(alpha: 0.9),
-                ),
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Sketches three ink tracks and a playhead into the gold create card.
+class _MarqueeTimelinePainter extends CustomPainter {
+  const _MarqueeTimelinePainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width < 560) return;
+    final ink = Paint()..color = kOnAccent.withValues(alpha: 0.07);
+    final left = math.max(size.width * 0.52, 330.0);
+    final right = size.width - 74;
+    if (right - left < 60) return;
+    const rowHeight = 9.0;
+    const gap = 7.0;
+    final top = (size.height - (rowHeight * 3 + gap * 2)) / 2;
+    const rows = [
+      [0.0, 0.34, 0.38, 0.72, 0.76, 1.0],
+      [0.1, 0.46, 0.52, 0.88],
+      [0.0, 0.58, 0.63, 1.0],
+    ];
+    for (var row = 0; row < rows.length; row++) {
+      final y = top + row * (rowHeight + gap);
+      final segments = rows[row];
+      for (var i = 0; i + 1 < segments.length; i += 2) {
+        final x0 = left + (right - left) * segments[i];
+        final x1 = left + (right - left) * segments[i + 1];
+        canvas.drawRRect(
+          RRect.fromLTRBR(x0, y, x1, y + rowHeight, const Radius.circular(3)),
+          ink,
+        );
+      }
+    }
+    final playheadX = left + (right - left) * 0.62;
+    final playhead = Paint()
+      ..color = kOnAccent.withValues(alpha: 0.16)
+      ..strokeWidth = 2;
+    canvas.drawLine(
+      Offset(playheadX, top - 8),
+      Offset(playheadX, top + rowHeight * 3 + gap * 2 + 8),
+      playhead,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: Offset(playheadX, top - 9),
+          width: 9,
+          height: 6,
+        ),
+        const Radius.circular(1.5),
+      ),
+      Paint()..color = kOnAccent.withValues(alpha: 0.2),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// Lifts a surface a few pixels under the pointer so desktop cards answer
+/// hover. Touch devices never hover, so phones render the resting state.
+class _HoverLift extends StatefulWidget {
+  const _HoverLift({required this.builder, this.lift = 3, this.glow = false});
+
+  final Widget Function(bool hovered) builder;
+  final double lift;
+  final bool glow;
+
+  @override
+  State<_HoverLift> createState() => _HoverLiftState();
+}
+
+class _HoverLiftState extends State<_HoverLift> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: AnimatedContainer(
+        duration: AppMotion.base,
+        curve: AppMotion.standard,
+        transform: Matrix4.translationValues(0, _hovered ? -widget.lift : 0, 0),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(kRadiusXLarge),
+          boxShadow: _hovered
+              ? (widget.glow ? AppShadows.accentGlow(0.8) : AppShadows.raised)
+              : const [],
+        ),
+        child: widget.builder(_hovered),
       ),
     );
   }
@@ -2407,88 +2569,119 @@ class _ContinueCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bytes = project.thumbnailBytes;
-    return Material(
-      key: const ValueKey('home_continue_editing'),
-      color: kSurface,
-      borderRadius: BorderRadius.circular(18),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: kBorder),
-          ),
-          child: Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: SizedBox(
-                  width: 112,
-                  height: 63,
-                  child: bytes != null
-                      ? Image.memory(bytes, fit: BoxFit.cover)
-                      : const ColoredBox(
-                          color: kSurfaceElevated,
-                          child: _ThumbnailPlaceholder(compact: true),
+    return _HoverLift(
+      lift: 2,
+      builder: (hovered) => Material(
+        key: const ValueKey('home_continue_editing'),
+        color: hovered ? kSurfaceElevated : kSurface,
+        borderRadius: BorderRadius.circular(kRadiusXLarge),
+        clipBehavior: Clip.antiAlias,
+        animationDuration: AppMotion.fast,
+        child: InkWell(
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: AppMotion.fast,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(kRadiusXLarge),
+              border: Border.all(color: hovered ? kBorderStrong : kBorder),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(1.5),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: kBorderStrong),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: SizedBox(
+                      width: 120,
+                      height: 67.5,
+                      child: bytes != null
+                          ? Image.memory(bytes, fit: BoxFit.cover)
+                          : const ColoredBox(
+                              color: kSurfaceElevated,
+                              child: _ThumbnailPlaceholder(compact: true),
+                            ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: const BoxDecoration(
+                              color: kAccent,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          const Text(
+                            'CONTINUE EDITING',
+                            style: TextStyle(
+                              color: kAccent,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.9,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        project.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: kDisplayFontFamily,
+                          color: kTextPrimary,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.4,
                         ),
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text(
-                      'CONTINUE EDITING',
-                      style: TextStyle(
-                        fontFamily: kMonoFontFamily,
-                        color: kAccent,
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.8,
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      project.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kTextPrimary,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: offline ? kWarning : kTextSecondary,
+                          fontSize: 12.5,
+                        ),
                       ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                AnimatedContainer(
+                  duration: AppMotion.base,
+                  curve: AppMotion.standard,
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: hovered ? kAccent : kSurfaceHigh,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: hovered ? kAccent : kBorderStrong,
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: offline ? kWarning : kTextSecondary,
-                        fontSize: 12.5,
-                      ),
-                    ),
-                  ],
+                  ),
+                  child: Icon(
+                    Icons.play_arrow_rounded,
+                    color: hovered ? kOnAccent : kTextPrimary,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                width: 40,
-                height: 40,
-                decoration: const BoxDecoration(
-                  color: kSurfaceHigh,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.play_arrow_rounded,
-                  color: kTextPrimary,
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -2542,21 +2735,60 @@ class _ThumbnailPlaceholder extends StatelessWidget {
   }
 }
 
+/// A blank frame: ink gradient, title-safe guide and two caption bars, so an
+/// unrendered project still reads as a captioned shot.
 class _PlaceholderPainter extends CustomPainter {
   const _PlaceholderPainter();
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = kBorder.withValues(alpha: 0.6)
-      ..strokeWidth = 1;
-    for (double x = -size.height; x < size.width; x += 28) {
-      canvas.drawLine(
-        Offset(x, size.height),
-        Offset(x + size.height, 0),
-        paint,
-      );
-    }
+    final rect = Offset.zero & size;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF1B2246), Color(0xFF10142A)],
+        ).createShader(rect),
+    );
+    final safe = rect.deflate(math.min(size.width, size.height) * 0.1);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(safe, const Radius.circular(3)),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = Colors.white.withValues(alpha: 0.05),
+    );
+    if (size.width < 90) return;
+    final barHeight = math.max(3.0, size.height * 0.045);
+    final bar = Paint()..color = Colors.white.withValues(alpha: 0.11);
+    final centerX = size.width / 2;
+    final firstWidth = size.width * 0.46;
+    final secondWidth = size.width * 0.3;
+    final bottom = safe.bottom - barHeight * 1.2;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: Offset(centerX, bottom - barHeight * 1.9),
+          width: firstWidth,
+          height: barHeight,
+        ),
+        Radius.circular(barHeight / 2),
+      ),
+      bar,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: Offset(centerX, bottom),
+          width: secondWidth,
+          height: barHeight,
+        ),
+        Radius.circular(barHeight / 2),
+      ),
+      bar,
+    );
   }
 
   @override

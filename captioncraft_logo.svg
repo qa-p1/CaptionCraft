@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1254" height="1254" viewBox="0 0 1254 1254" role="img" aria-label="CaptionCraft logo" shape-rendering="geometricPrecision">
-  <rect width="1254" height="1254" rx="232" fill="#090B0D"/>
+  <rect width="1254" height="1254" rx="232" fill="#0B0E1A"/>
 
   <!-- Keep the mark inside platform icon safe zones. The background remains
        full bleed; only the CaptionCraft geometry receives optical padding. -->
@@ -25,7 +25,7 @@
     stroke-linejoin="round"/>
 
   <!-- Precision cursor / playhead -->
-  <g fill="#FF7548">
+  <g fill="#FFC83D">
     <rect x="578" y="278" width="98" height="25" rx="0"/>
     <rect x="615" y="302" width="24" height="647" rx="0"/>
     <rect x="578" y="948" width="98" height="24" rx="0"/>

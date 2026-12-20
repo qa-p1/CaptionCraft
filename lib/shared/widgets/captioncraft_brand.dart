@@ -56,21 +56,21 @@ class CaptionCraftLockup extends StatelessWidget {
               const Text(
                 'CAPTIONCRAFT',
                 style: TextStyle(
+                  fontFamily: kDisplayFontFamily,
                   color: kTextPrimary,
                   fontSize: 13.5,
                   fontWeight: FontWeight.w800,
-                  letterSpacing: 0.15,
+                  letterSpacing: 0.9,
                 ),
               ),
               const SizedBox(height: 2),
               Text(
                 subtitle,
                 style: const TextStyle(
-                  fontFamily: 'Space Mono',
                   color: kAccent,
                   fontSize: 9.5,
                   fontWeight: FontWeight.w700,
-                  letterSpacing: 1.35,
+                  letterSpacing: 1.6,
                 ),
               ),
             ],

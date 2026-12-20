@@ -6251,7 +6251,7 @@ class _PreviewDiagnosticsOverlay extends StatelessWidget {
         width: 226,
         padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
         decoration: BoxDecoration(
-          color: const Color(0xE611151C),
+          color: const Color(0xE6111527),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: kAccent.withValues(alpha: 0.55)),
           boxShadow: const [

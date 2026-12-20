@@ -84,14 +84,14 @@ class _FilledButton extends StatelessWidget {
       onPressed: onPressed,
       style: ElevatedButton.styleFrom(
         backgroundColor: kAccent,
-        foregroundColor: Colors.white,
-        disabledBackgroundColor: kAccent.withValues(alpha: 0.4),
-        disabledForegroundColor: Colors.white54,
+        foregroundColor: kOnAccent,
+        disabledBackgroundColor: kSurfaceHigh,
+        disabledForegroundColor: kTextTertiary,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(kRadiusMedium),
         ),
       ),
-      child: _buildContent(Colors.white),
+      child: _buildContent(kOnAccent),
     );
   }
 
@@ -146,7 +146,7 @@ class _GhostButton extends StatelessWidget {
       onPressed: onPressed,
       style: OutlinedButton.styleFrom(
         foregroundColor: kTextPrimary,
-        side: const BorderSide(color: kBorder),
+        side: const BorderSide(color: kBorderStrong),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(kRadiusMedium),
         ),

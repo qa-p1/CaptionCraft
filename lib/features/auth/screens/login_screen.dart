@@ -177,11 +177,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         Text(
           'CUT  /  CAPTION  /  DELIVER',
           style: TextStyle(
-            fontFamily: 'Space Mono',
-            color: kTextSecondary,
-            fontSize: 9,
+            color: kTextTertiary,
+            fontSize: 9.5,
             fontWeight: FontWeight.w700,
-            letterSpacing: 1.8,
+            letterSpacing: 2.2,
           ),
         ),
       ],
@@ -196,16 +195,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         constraints: const BoxConstraints(maxWidth: 480),
         padding: const EdgeInsets.all(26),
         decoration: BoxDecoration(
-          color: kSurface,
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: kBorder),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.34),
-              blurRadius: 40,
-              offset: const Offset(0, 20),
-            ),
-          ],
+          gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFF171C34), kSurface],
+            stops: [0, 0.45],
+          ),
+          borderRadius: BorderRadius.circular(kRadiusSheet),
+          border: Border.all(color: kBorderStrong),
+          boxShadow: AppShadows.raised,
         ),
         child: Form(
           key: _formKey,
@@ -228,11 +226,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                     Text(
                       'STUDIO ACCESS',
                       style: TextStyle(
-                        fontFamily: 'Space Mono',
                         color: kTextSecondary,
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1.25,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.4,
                       ),
                     ),
                   ],
@@ -243,10 +240,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                       ? 'Build your studio.'
                       : 'Welcome back to the cut.',
                   style: TextStyle(
+                    fontFamily: kDisplayFontFamily,
                     color: kTextPrimary,
                     fontSize: 26,
-                    height: 1.08,
-                    fontWeight: FontWeight.w900,
+                    height: 1.1,
+                    fontWeight: FontWeight.w800,
                     letterSpacing: -0.9,
                   ),
                 ),
@@ -457,7 +455,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                       child: Text(
                         'OR',
                         style: TextStyle(
-                          fontFamily: 'Space Mono',
                           color: kTextSecondary,
                           fontSize: 10.5,
                           fontWeight: FontWeight.w700,
@@ -547,20 +544,19 @@ class _StudioIntroduction extends StatelessWidget {
           const CaptionCraftLockup(),
           const SizedBox(height: 58),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(
-              color: kAccent.withValues(alpha: 0.09),
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: kAccent.withValues(alpha: 0.26)),
+              color: kAccent.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(99),
+              border: Border.all(color: kAccent.withValues(alpha: 0.3)),
             ),
             child: Text(
               'MOBILE EDITING, WITHOUT THE TOY UI',
               style: TextStyle(
-                fontFamily: 'Space Mono',
                 color: kAccent,
                 fontSize: 9.5,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.15,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 1.3,
               ),
             ),
           ),
@@ -570,11 +566,12 @@ class _StudioIntroduction extends StatelessWidget {
             child: Text(
               'The timeline\nis yours.',
               style: TextStyle(
+                fontFamily: kDisplayFontFamily,
                 color: kTextPrimary,
-                fontSize: 60,
-                height: 0.93,
-                fontWeight: FontWeight.w900,
-                letterSpacing: -3.2,
+                fontSize: 62,
+                height: 1.0,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -2.6,
               ),
             ),
           ),
@@ -624,8 +621,8 @@ class _ModeSelector extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: kBackground,
-        borderRadius: BorderRadius.circular(12),
+        color: kSurfaceSunken,
+        borderRadius: BorderRadius.circular(kRadiusMedium + 1),
         border: Border.all(color: kBorder),
       ),
       child: Row(
@@ -669,6 +666,7 @@ class _ModeButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: selected ? kSurfaceHigh : Colors.transparent,
+      animationDuration: AppMotion.base,
       borderRadius: BorderRadius.circular(9),
       child: InkWell(
         onTap: enabled ? onTap : null,
@@ -751,9 +749,10 @@ class _MiniTimeline extends StatelessWidget {
       constraints: const BoxConstraints(maxWidth: 520),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: kSurface,
-        borderRadius: BorderRadius.circular(15),
+        color: kSurfaceSunken.withValues(alpha: 0.7),
+        borderRadius: BorderRadius.circular(kRadiusLarge),
         border: Border.all(color: kBorder),
+        boxShadow: AppShadows.raised,
       ),
       child: Stack(
         children: [
@@ -761,19 +760,19 @@ class _MiniTimeline extends StatelessWidget {
             children: [
               _TimelineRow(
                 icon: Icons.movie_outlined,
-                color: kAccent,
+                color: kTrackVideo,
                 blocks: const [0.42, 0.24, 0.3],
               ),
               const SizedBox(height: 8),
               _TimelineRow(
                 icon: Icons.closed_caption_outlined,
-                color: kAccentSecondary,
+                color: kTrackCaption,
                 blocks: const [0.2, 0.29, 0.17, 0.25],
               ),
               const SizedBox(height: 8),
               _TimelineRow(
                 icon: Icons.graphic_eq_rounded,
-                color: kInfo,
+                color: kTrackAudio,
                 blocks: const [0.63, 0.33],
               ),
             ],
@@ -782,7 +781,13 @@ class _MiniTimeline extends StatelessWidget {
             left: 204,
             top: 0,
             bottom: 0,
-            child: Container(width: 1.5, color: kAccent),
+            child: Container(
+              width: 2,
+              decoration: BoxDecoration(
+                color: kAccent,
+                boxShadow: AppShadows.accentGlow(0.4),
+              ),
+            ),
           ),
           Positioned(
             left: 200,
@@ -826,9 +831,16 @@ class _TimelineRow extends StatelessWidget {
                 height: 23,
                 margin: const EdgeInsets.only(right: 4),
                 decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: color.withValues(alpha: 0.34)),
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      color.withValues(alpha: 0.32),
+                      color.withValues(alpha: 0.16),
+                    ],
+                  ),
+                  borderRadius: BorderRadius.circular(5),
+                  border: Border.all(color: color.withValues(alpha: 0.5)),
                 ),
               ),
             ),
@@ -859,29 +871,33 @@ class _LoginBackdropPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final linePaint = Paint()
-      ..color = kBorder.withValues(alpha: 0.25)
+    final rect = Offset.zero & size;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = const RadialGradient(
+          center: Alignment(-0.7, -0.9),
+          radius: 1.2,
+          colors: [Color(0xFF1B2152), kBackground],
+        ).createShader(rect),
+    );
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(0.9, 1.1),
+          radius: 0.8,
+          colors: [kAccent.withValues(alpha: 0.07), Colors.transparent],
+        ).createShader(rect),
+    );
+    // Faint frame-rate ticks along the top edge, like a ruler.
+    final tick = Paint()
+      ..color = Colors.white.withValues(alpha: 0.05)
       ..strokeWidth = 1;
-    for (double x = 0; x < size.width; x += 48) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), linePaint);
+    for (double x = 0, i = 0; x < size.width; x += 24, i++) {
+      final major = i % 5 == 0;
+      canvas.drawLine(Offset(x, 0), Offset(x, major ? 14 : 7), tick);
     }
-    for (double y = 0; y < size.height; y += 48) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), linePaint);
-    }
-
-    final accentPaint = Paint()..color = kAccent.withValues(alpha: 0.035);
-    canvas.drawRect(
-      Rect.fromLTWH(size.width * 0.06, size.height * 0.2, 220, 28),
-      accentPaint,
-    );
-    canvas.drawRect(
-      Rect.fromLTWH(size.width * 0.16, size.height * 0.25, 310, 28),
-      accentPaint,
-    );
-    canvas.drawRect(
-      Rect.fromLTWH(size.width * 0.09, size.height * 0.3, 160, 28),
-      Paint()..color = kAccentSecondary.withValues(alpha: 0.025),
-    );
   }
 
   @override

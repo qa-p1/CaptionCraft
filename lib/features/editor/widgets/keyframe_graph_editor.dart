@@ -1265,7 +1265,7 @@ class _KeyframeGraphEditorState extends State<KeyframeGraphEditor> {
               gradient: const LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                colors: [Color(0xFF0C0F12), kBackground],
+                colors: [Color(0xFF0A0D18), kBackground],
               ),
               borderRadius: BorderRadius.circular(15),
               border: Border.all(color: kBorderStrong),

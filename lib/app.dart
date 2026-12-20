@@ -216,7 +216,7 @@ class _AppBootScreen extends StatelessWidget {
                 const DecoratedBox(
                   decoration: BoxDecoration(
                     boxShadow: [
-                      BoxShadow(color: Color(0x33FF7548), blurRadius: 28),
+                      BoxShadow(color: Color(0x33FFC83D), blurRadius: 28),
                     ],
                   ),
                   child: CaptionCraftMark(size: 62, radius: 17),

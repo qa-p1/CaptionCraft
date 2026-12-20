@@ -25,7 +25,7 @@ class LoadingOverlay extends StatelessWidget {
             child: isLoading
                 ? ColoredBox(
                     key: const ValueKey('loading_overlay_visible'),
-                    color: Colors.black.withValues(alpha: 0.72),
+                    color: const Color(0xFF03040A).withValues(alpha: 0.74),
                     child: Center(
                       child: AppPanel(
                         elevated: true,

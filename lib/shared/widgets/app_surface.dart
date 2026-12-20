@@ -29,17 +29,20 @@ class AppPanel extends StatelessWidget {
         : borderColor ?? kBorder;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: color ?? (elevated ? kSurfaceElevated : kSurface),
+        color: color ?? (elevated ? null : kSurface),
+        gradient: color == null && elevated
+            ? const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0xFF1C2239), kSurfaceElevated],
+              )
+            : null,
         borderRadius: BorderRadius.circular(radius),
         border: Border.all(color: resolvedBorder),
-        boxShadow: elevated
-            ? const [
-                BoxShadow(
-                  color: Color(0x24000000),
-                  blurRadius: 18,
-                  offset: Offset(0, 8),
-                ),
-              ]
+        boxShadow: selected
+            ? AppShadows.accentGlow(0.45)
+            : elevated
+            ? AppShadows.raised
             : null,
       ),
       child: Material(
@@ -71,16 +74,16 @@ class AppSheetSurface extends StatelessWidget {
           gradient: const LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [Color(0xFF15191D), kSurface],
+            colors: [Color(0xFF171C33), kSurface],
             stops: [0, 0.18],
           ),
           borderRadius: BorderRadius.vertical(top: Radius.circular(radius)),
           border: const Border(top: BorderSide(color: kBorderStrong)),
           boxShadow: const [
             BoxShadow(
-              color: Color(0x73000000),
-              blurRadius: 28,
-              offset: Offset(0, -8),
+              color: Color(0x8C000008),
+              blurRadius: 32,
+              offset: Offset(0, -10),
             ),
           ],
         ),
@@ -109,10 +112,10 @@ class AppSheetHandle extends StatelessWidget {
       width: double.infinity,
       child: Center(
         child: Container(
-          width: 38,
+          width: 36,
           height: 4,
           decoration: BoxDecoration(
-            color: kBorderStrong,
+            color: kTextTertiary.withValues(alpha: 0.55),
             borderRadius: BorderRadius.circular(99),
           ),
         ),
@@ -158,9 +161,16 @@ class AppSheetHeader extends StatelessWidget {
                   width: 38,
                   height: 38,
                   decoration: BoxDecoration(
-                    color: kAccent.withValues(alpha: 0.11),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        kAccent.withValues(alpha: 0.22),
+                        kAccent.withValues(alpha: 0.06),
+                      ],
+                    ),
                     borderRadius: BorderRadius.circular(11),
-                    border: Border.all(color: kAccent.withValues(alpha: 0.22)),
+                    border: Border.all(color: kAccent.withValues(alpha: 0.3)),
                   ),
                   child: Icon(icon, color: kAccent, size: 19),
                 ),
@@ -175,10 +185,11 @@ class AppSheetHeader extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
+                        fontFamily: kDisplayFontFamily,
                         color: kTextPrimary,
-                        fontSize: 18,
+                        fontSize: 17,
                         fontWeight: FontWeight.w800,
-                        letterSpacing: -0.35,
+                        letterSpacing: -0.4,
                       ),
                     ),
                     if (subtitle?.trim().isNotEmpty == true) ...[
@@ -204,8 +215,9 @@ class AppSheetHeader extends StatelessWidget {
                   tooltip: 'Close',
                   onPressed: onClose,
                   style: IconButton.styleFrom(
-                    backgroundColor: kSurfaceElevated,
-                    side: const BorderSide(color: kBorder),
+                    backgroundColor: kSurfaceHigh,
+                    foregroundColor: kTextSecondary,
+                    side: const BorderSide(color: kBorderStrong),
                     minimumSize: const Size.square(36),
                     maximumSize: const Size.square(36),
                   ),
@@ -215,7 +227,7 @@ class AppSheetHeader extends StatelessWidget {
             ],
           ),
         ),
-        const Divider(height: 1),
+        const Divider(height: 1, color: kBorder),
       ],
     );
   }
@@ -245,9 +257,9 @@ class AppSectionHeader extends StatelessWidget {
             width: 30,
             height: 30,
             decoration: BoxDecoration(
-              color: kSurfaceElevated,
+              color: kAccent.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(9),
-              border: Border.all(color: kBorder),
+              border: Border.all(color: kAccent.withValues(alpha: 0.22)),
             ),
             child: Icon(icon, size: 15, color: kAccent),
           ),
@@ -356,24 +368,30 @@ class AppEmptyState extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 54,
-                height: 54,
+                width: 60,
+                height: 60,
                 decoration: BoxDecoration(
-                  color: kSurfaceElevated,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: kBorder),
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [kSurfaceHigh, kSurfaceElevated],
+                  ),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: kBorderStrong),
+                  boxShadow: AppShadows.raised,
                 ),
-                child: Icon(icon, color: kAccent, size: 25),
+                child: Icon(icon, color: kAccent, size: 26),
               ),
               const SizedBox(height: 15),
               Text(
                 title,
                 textAlign: TextAlign.center,
                 style: const TextStyle(
+                  fontFamily: kDisplayFontFamily,
                   color: kTextPrimary,
                   fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.25,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.3,
                 ),
               ),
               const SizedBox(height: 6),

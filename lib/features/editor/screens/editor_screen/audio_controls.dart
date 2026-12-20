@@ -151,7 +151,7 @@ extension _EditorAudioControls on _EditorScreenState {
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFF15191D), kSurface],
+          colors: [Color(0xFF171C33), kSurface],
           stops: [0, 0.2],
         ),
         borderRadius: BorderRadius.vertical(top: Radius.circular(kRadiusSheet)),
