@@ -3910,7 +3910,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
                                         children: [
                                           Positioned.fill(
                                             child: Container(
-                                              color: kSurfaceElevated,
+                                              color: kBackground,
                                             ),
                                           ),
                                           Positioned(
@@ -4267,31 +4267,11 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
                                                     position.inMilliseconds /
                                                         1000 *
                                                         _pixelsPerSecond -
-                                                    1,
+                                                    _PlayheadMarker.halfWidth,
                                                 top: 0,
                                                 bottom: 0,
-                                                child: IgnorePointer(
-                                                  child: Column(
-                                                    children: [
-                                                      Container(
-                                                        width: 8,
-                                                        height: 8,
-                                                        decoration: BoxDecoration(
-                                                          color: kAccent,
-                                                          borderRadius:
-                                                              BorderRadius.circular(
-                                                                2,
-                                                              ),
-                                                        ),
-                                                      ),
-                                                      Expanded(
-                                                        child: Container(
-                                                          width: 2,
-                                                          color: kAccent,
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ),
+                                                child: const IgnorePointer(
+                                                  child: _PlayheadMarker(),
                                                 ),
                                               );
                                             },
@@ -4462,6 +4442,27 @@ IconData _trackRailIcon(TimelineTrack track) {
   return _trackIcon(track.type);
 }
 
+/// Track colour language: indigo video, mint audio, rose captions, violet
+/// titles, sky overlays and orchid effects. Returns (stroke, fill).
+(Color, Color) _trackTypeColors(TimelineTrackType type) {
+  switch (type) {
+    case TimelineTrackType.video:
+      return (kTrackVideo, kTrackVideoFill);
+    case TimelineTrackType.audio:
+      return (kTrackAudio, kTrackAudioFill);
+    case TimelineTrackType.subtitle:
+      return (kTrackCaption, kTrackCaptionFill);
+    case TimelineTrackType.text:
+      return (kTrackText, kTrackTextFill);
+    case TimelineTrackType.image:
+    case TimelineTrackType.sticker:
+    case TimelineTrackType.gif:
+      return (kTrackOverlay, kTrackOverlayFill);
+    case TimelineTrackType.effect:
+      return (kTrackEffect, kTrackEffectFill);
+  }
+}
+
 class _TimelineLabels extends StatelessWidget {
   final List<_TrackRowLayout> rowLayouts;
   final double rulerHeight;
@@ -4497,7 +4498,7 @@ class _TimelineLabels extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: const BoxDecoration(
-        border: Border(right: BorderSide(color: kBorder)),
+        border: Border(right: BorderSide(color: kBorderStrong)),
       ),
       child: Stack(
         children: [
@@ -4678,8 +4679,19 @@ class _CompactTrackLabelState extends State<_CompactTrackLabel> {
             opacity: track.isHidden ? 0.48 : 1,
             child: Container(
               alignment: Alignment.center,
-              decoration: const BoxDecoration(
-                border: Border(bottom: BorderSide(color: kBorder, width: 0.6)),
+              decoration: BoxDecoration(
+                color: widget.isSelected
+                    ? kSurfaceHigh.withValues(alpha: 0.7)
+                    : null,
+                border: Border(
+                  left: BorderSide(
+                    color: _trackTypeColors(
+                      track.type,
+                    ).$1.withValues(alpha: widget.isSelected ? 1 : 0.7),
+                    width: 3,
+                  ),
+                  bottom: const BorderSide(color: kBorder, width: 0.6),
+                ),
               ),
               child: widget.desktopMode
                   ? _buildDesktopTrackContents(track)
@@ -4701,7 +4713,9 @@ class _CompactTrackLabelState extends State<_CompactTrackLabel> {
                           child: Icon(
                             _trackRailIcon(track),
                             size: 17,
-                            color: track.isLocked ? kWarning : kTextSecondary,
+                            color: track.isLocked
+                                ? kWarning
+                                : _trackTypeColors(track.type).$1,
                           ),
                         ),
                         if (widget.onAdd != null)
@@ -4775,7 +4789,7 @@ class _CompactTrackLabelState extends State<_CompactTrackLabel> {
         Icon(
           _trackRailIcon(track),
           size: 16,
-          color: track.isLocked ? kWarning : kTextSecondary,
+          color: track.isLocked ? kWarning : _trackTypeColors(track.type).$1,
         ),
         const SizedBox(width: 7),
         Expanded(
@@ -5119,12 +5133,12 @@ class _TimelineLane extends StatelessWidget {
         child: Container(
           key: ValueKey('timeline_lane_${track.id}'),
           decoration: BoxDecoration(
-            color: kSurface,
-            borderRadius: BorderRadius.circular(8),
+            color: kSurface.withValues(alpha: 0.72),
+            borderRadius: BorderRadius.circular(7),
             border: Border.all(
               color: track.isLocked
                   ? kWarning.withValues(alpha: 0.42)
-                  : kBorder,
+                  : kBorder.withValues(alpha: 0.7),
             ),
           ),
           child: Stack(
@@ -5599,16 +5613,29 @@ class _TimelineClipBlock extends StatelessWidget {
                     clipBehavior: Clip.antiAlias,
                     decoration: BoxDecoration(
                       color: colors.$1,
-                      borderRadius: BorderRadius.circular(7),
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Color.alphaBlend(
+                            colors.$2.withValues(alpha: 0.16),
+                            colors.$1,
+                          ),
+                          colors.$1,
+                        ],
+                      ),
+                      borderRadius: BorderRadius.circular(6),
                       border: Border.all(
-                        color: isSelected ? kAccent : colors.$2,
+                        color: isSelected
+                            ? kAccent
+                            : colors.$2.withValues(alpha: 0.62),
                         width: isSelected ? 2 : 1,
                       ),
                       boxShadow: isSelected
                           ? [
                               BoxShadow(
-                                color: kAccent.withValues(alpha: 0.26),
-                                blurRadius: 7,
+                                color: kAccent.withValues(alpha: 0.3),
+                                blurRadius: 9,
                                 spreadRadius: 0.5,
                               ),
                             ]
@@ -5617,6 +5644,20 @@ class _TimelineClipBlock extends StatelessWidget {
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
+                        // Type strip: a lit top edge in the track colour.
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          top: 0,
+                          height: 2,
+                          child: IgnorePointer(
+                            child: ColoredBox(
+                              color: colors.$2.withValues(
+                                alpha: isSelected ? 0.0 : 0.85,
+                              ),
+                            ),
+                          ),
+                        ),
                         if (showThumbnail && clip.type.isVisualMedia)
                           IgnorePointer(
                             child: Align(
@@ -5912,22 +5953,8 @@ class _TimelineClipBlock extends StatelessWidget {
     if (custom.a > 0.01) {
       return (custom.withValues(alpha: 0.22), custom.withValues(alpha: 0.78));
     }
-    switch (clip.type) {
-      case TimelineTrackType.video:
-        return (const Color(0xFF3A211B), const Color(0xFFFF8055));
-      case TimelineTrackType.audio:
-        return (const Color(0xFF15372F), const Color(0xFF55CFA0));
-      case TimelineTrackType.subtitle:
-        return (const Color(0xFF3A3018), const Color(0xFFF3C35A));
-      case TimelineTrackType.text:
-        return (const Color(0xFF29243F), const Color(0xFFA99BFF));
-      case TimelineTrackType.image:
-      case TimelineTrackType.sticker:
-      case TimelineTrackType.gif:
-        return (const Color(0xFF1C3042), const Color(0xFF69B8FF));
-      case TimelineTrackType.effect:
-        return (const Color(0xFF342542), const Color(0xFFC78CFF));
-    }
+    final (stroke, fill) = _trackTypeColors(clip.type);
+    return (fill, stroke);
   }
 }
 
@@ -6457,11 +6484,11 @@ class _TrimHandleState extends State<_TrimHandle> {
         child: Center(
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 90),
-            width: 9,
+            width: 10,
             height: double.infinity,
             decoration: BoxDecoration(
               color: kAccent.withValues(
-                alpha: _isActivated ? 1 : (widget.isSelected ? 0.96 : 0.45),
+                alpha: _isActivated ? 1 : (widget.isSelected ? 0.96 : 0.4),
               ),
               boxShadow: _isActivated
                   ? [
@@ -6485,7 +6512,7 @@ class _TrimHandleState extends State<_TrimHandle> {
                 width: 2,
                 height: 14,
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: kOnAccent.withValues(alpha: 0.72),
                   borderRadius: BorderRadius.circular(99),
                 ),
               ),
@@ -6512,14 +6539,26 @@ class _RulerPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = kSurface);
+    canvas.drawLine(
+      Offset(0, size.height - 0.5),
+      Offset(size.width, size.height - 0.5),
+      Paint()
+        ..color = kBorderStrong
+        ..strokeWidth = 1,
+    );
     final paint = Paint()
-      ..color = kBorder
+      ..color = kBorderStrong
+      ..strokeWidth = 1;
+    final majorPaint = Paint()
+      ..color = kTextTertiary.withValues(alpha: 0.8)
       ..strokeWidth = 1;
 
     final textStyle = TextStyle(
-      color: kTextSecondary,
-      fontSize: 10,
-      fontFamily: 'Space Mono',
+      color: kTextTertiary,
+      fontSize: 9.5,
+      fontFamily: kMonoFontFamily,
+      letterSpacing: -0.2,
     );
 
     final sampleLabel = showTimecode ? '00:00:00' : '0000';
@@ -6539,9 +6578,9 @@ class _RulerPainter extends CustomPainter {
       final isMajor = millis % intervalMs == 0;
       final x = millis / 1000 * pixelsPerSecond;
       canvas.drawLine(
-        Offset(x, size.height - (isMajor ? 8 : 4)),
+        Offset(x, size.height - (isMajor ? 10 : 4)),
         Offset(x, size.height),
-        paint,
+        isMajor ? majorPaint : paint,
       );
 
       if (!isMajor) continue;
@@ -6684,19 +6723,22 @@ class _TimelineToolbarButton extends StatelessWidget {
         message: tooltip,
         child: InkWell(
           borderRadius: BorderRadius.circular(9),
+          hoverColor: kSurfaceHigh,
           onTap: onPressed,
-          child: Container(
+          child: AnimatedContainer(
+            duration: AppMotion.fast,
+            curve: AppMotion.standard,
             width: 35,
             height: 35,
             decoration: BoxDecoration(
               color: isActive
-                  ? kAccent.withValues(alpha: 0.14)
-                  : Colors.transparent,
+                  ? kAccent.withValues(alpha: 0.15)
+                  : kSurfaceElevated.withValues(alpha: 0.55),
               borderRadius: BorderRadius.circular(9),
               border: Border.all(
                 color: isActive
-                    ? kAccent.withValues(alpha: 0.72)
-                    : kBorder.withValues(alpha: 0.68),
+                    ? kAccent.withValues(alpha: 0.6)
+                    : kBorder.withValues(alpha: 0.5),
               ),
             ),
             child: Icon(icon, color: resolvedColor, size: 18),
@@ -6705,4 +6747,63 @@ class _TimelineToolbarButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The playhead: a gold flag over the ruler and a two-pixel cut line. It is
+/// static paint; only its [Positioned] offset changes during playback.
+class _PlayheadMarker extends StatelessWidget {
+  const _PlayheadMarker();
+
+  static const double width = 12;
+  static const double halfWidth = width / 2;
+
+  @override
+  Widget build(BuildContext context) {
+    return const SizedBox(
+      width: width,
+      child: Column(
+        children: [
+          CustomPaint(size: Size(width, 13), painter: _PlayheadFlagPainter()),
+          Expanded(
+            child: Center(
+              child: SizedBox(width: 2, child: ColoredBox(color: kAccent)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PlayheadFlagPainter extends CustomPainter {
+  const _PlayheadFlagPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final path = Path()
+      ..moveTo(1.5, 0)
+      ..lineTo(w - 1.5, 0)
+      ..quadraticBezierTo(w, 0, w, 1.5)
+      ..lineTo(w, h * 0.58)
+      ..lineTo(w / 2 + 1, h)
+      ..lineTo(w / 2 - 1, h)
+      ..lineTo(0, h * 0.58)
+      ..lineTo(0, 1.5)
+      ..quadraticBezierTo(0, 0, 1.5, 0)
+      ..close();
+    canvas.drawPath(path, Paint()..color = kAccent);
+    canvas.drawLine(
+      Offset(w / 2, 3),
+      Offset(w / 2, h * 0.5),
+      Paint()
+        ..color = kOnAccent.withValues(alpha: 0.55)
+        ..strokeWidth = 1.2
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

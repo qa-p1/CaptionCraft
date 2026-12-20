@@ -85,16 +85,36 @@ class _DesktopSplitterState extends State<DesktopSplitter> {
             child: SizedBox(
               width: _isVertical ? 9 : double.infinity,
               height: _isVertical ? double.infinity : 9,
-              child: Center(
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 120),
-                  width: _isVertical
-                      ? (_hovered || _dragging ? 3 : 1)
-                      : double.infinity,
-                  height: _isVertical
-                      ? double.infinity
-                      : (_hovered || _dragging ? 3 : 1),
-                  color: _hovered || _dragging ? kAccent : kBorder,
+              child: ColoredBox(
+                color: kBackground,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    AnimatedContainer(
+                      duration: AppMotion.fast,
+                      curve: AppMotion.standard,
+                      width: _isVertical
+                          ? (_hovered || _dragging ? 3 : 1)
+                          : double.infinity,
+                      height: _isVertical
+                          ? double.infinity
+                          : (_hovered || _dragging ? 3 : 1),
+                      color: _hovered || _dragging ? kAccent : kBorder,
+                    ),
+                    // Grip: tells the eye this seam moves.
+                    AnimatedOpacity(
+                      duration: AppMotion.fast,
+                      opacity: _hovered || _dragging ? 0 : 1,
+                      child: Container(
+                        width: _isVertical ? 3 : 30,
+                        height: _isVertical ? 30 : 3,
+                        decoration: BoxDecoration(
+                          color: kBorderStrong,
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),

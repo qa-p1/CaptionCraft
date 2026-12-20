@@ -50,69 +50,64 @@ extension _EditorAudioControls on _EditorScreenState {
         : active
         ? kAccent
         : kTextPrimary;
+    final iconColor = isEnabled
+        ? (active ? kOnAccent : enabledColor)
+        : kTextPrimary.withValues(alpha: 0.26);
     return Tooltip(
       key: key,
       message: tooltip,
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: onTap,
-        child: Ink(
+        hoverColor: kSurfaceHigh.withValues(alpha: 0.6),
+        child: SizedBox(
           width: width,
           height: 56,
-          decoration: BoxDecoration(
-            color: active
-                ? kAccent.withValues(alpha: 0.12)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: active
-                  ? kAccent.withValues(alpha: 0.58)
-                  : isEnabled
-                  ? kBorder.withValues(alpha: 0.58)
-                  : kBorder.withValues(alpha: 0.45),
-            ),
-          ),
-          child: Stack(
-            alignment: Alignment.center,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    icon,
-                    color: isEnabled
-                        ? enabledColor
-                        : kTextPrimary.withValues(alpha: 0.28),
-                    size: 21,
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: isEnabled
-                          ? enabledColor
-                          : kTextPrimary.withValues(alpha: 0.28),
-                      fontSize: 9.5,
-                      fontWeight: active ? FontWeight.w700 : FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-              if (active)
-                Positioned(
-                  bottom: 3,
-                  child: Container(
-                    width: 14,
-                    height: 2,
-                    decoration: BoxDecoration(
-                      color: kAccent,
-                      borderRadius: BorderRadius.circular(99),
-                    ),
+              // Icon chip: lit when the tool is active, quiet otherwise.
+              AnimatedContainer(
+                duration: AppMotion.fast,
+                curve: AppMotion.standard,
+                width: 40,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: active
+                      ? kAccent
+                      : isEnabled
+                      ? (destructive
+                            ? kError.withValues(alpha: 0.1)
+                            : kSurfaceElevated)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(
+                    color: active
+                        ? kAccent
+                        : isEnabled
+                        ? (destructive
+                              ? kError.withValues(alpha: 0.32)
+                              : kBorder)
+                        : kBorder.withValues(alpha: 0.4),
                   ),
                 ),
+                child: Icon(icon, color: iconColor, size: 19),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: isEnabled
+                      ? (active ? kAccent : enabledColor)
+                      : kTextPrimary.withValues(alpha: 0.28),
+                  fontSize: 9.5,
+                  fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+                  letterSpacing: -0.05,
+                ),
+              ),
             ],
           ),
         ),

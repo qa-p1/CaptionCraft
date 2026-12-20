@@ -4811,7 +4811,7 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
             ? naturalFooterHeight
             : math.min(naturalFooterHeight, boundedPanelHeight / 2);
         return Container(
-          color: kBackground,
+          color: kSurfaceSunken,
           child: Column(
             children: [
               // Video with subtitle overlay
@@ -5980,7 +5980,7 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
                           child: SliderTheme(
                             data: SliderThemeData(
                               activeTrackColor: kAccent,
-                              inactiveTrackColor: kBorder,
+                              inactiveTrackColor: kBorderStrong,
                               thumbColor: kAccent,
                               thumbShape: RoundSliderThumbShape(
                                 enabledThumbRadius: compactControls ? 5 : 6,

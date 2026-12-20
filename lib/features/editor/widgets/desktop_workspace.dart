@@ -289,8 +289,12 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
         style: TextButton.styleFrom(
           visualDensity: const VisualDensity(horizontal: -3, vertical: -4),
           foregroundColor: selected ? kTextPrimary : kTextSecondary,
-          backgroundColor: selected ? kAccent.withValues(alpha: 0.12) : null,
-          padding: const EdgeInsets.symmetric(horizontal: 7),
+          iconColor: selected ? kAccent : kTextTertiary,
+          backgroundColor: selected ? kSurfaceHigh : null,
+          side: BorderSide(
+            color: selected ? kBorderStrong : Colors.transparent,
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 9),
           textStyle: const TextStyle(
             fontFamily: kFontFamily,
             fontSize: 12.5,
@@ -331,7 +335,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
         Expanded(
           child: Container(
             decoration: const BoxDecoration(
-              color: kBackground,
+              color: kSurfaceSunken,
               border: Border.symmetric(
                 vertical: BorderSide(color: kBorder, width: 0.5),
               ),
