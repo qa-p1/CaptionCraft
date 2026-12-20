@@ -639,7 +639,7 @@ class SubtitleExportService {
         style.animationPreset == SubtitleAnimationPreset.karaokeHighlight;
     final isTypewriter =
         style.animationPreset == SubtitleAnimationPreset.typewriter;
-    final primaryBase = isKaraoke ? kAccent : style.textColor;
+    final primaryBase = isKaraoke ? kKaraokeHighlight : style.textColor;
     final primaryColor = _colorToAss(
       primaryBase.withValues(alpha: primaryBase.a * safeOpacity),
     );

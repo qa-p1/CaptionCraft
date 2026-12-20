@@ -2625,13 +2625,17 @@ class _ContinueCard extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(width: 6),
-                          const Text(
-                            'CONTINUE EDITING',
-                            style: TextStyle(
-                              color: kAccent,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.9,
+                          const Flexible(
+                            child: Text(
+                              'CONTINUE EDITING',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: kAccent,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.9,
+                              ),
                             ),
                           ),
                         ],

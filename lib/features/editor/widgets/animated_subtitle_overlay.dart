@@ -217,7 +217,7 @@ class AnimatedSubtitleOverlay extends StatelessWidget {
                       : fragment.text,
                   style: _textStyle(style).copyWith(
                     color: isReached
-                        ? kAccent
+                        ? kKaraokeHighlight
                         : style.textColor.withValues(alpha: 0.4),
                   ),
                 );
@@ -273,8 +273,8 @@ class AnimatedSubtitleOverlay extends StatelessWidget {
             begin: Alignment.centerLeft,
             end: Alignment.centerRight,
             colors: [
-              kAccent,
-              kAccent,
+              kKaraokeHighlight,
+              kKaraokeHighlight,
               style.textColor.withValues(alpha: 0.4),
               style.textColor.withValues(alpha: 0.4),
             ],

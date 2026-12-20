@@ -32,6 +32,11 @@ const Color kAccentDeep = Color(0xFFE0A41C);
 const Color kAccentContainer = Color(0xFF3A2E0C);
 const Color kOnAccentContainer = Color(0xFFFFE6A6);
 
+/// Karaoke "reached word" colour burned into captions. This is content, not
+/// chrome: previews and exports keep the colour creators have already
+/// published with, independent of the interface palette.
+const Color kKaraokeHighlight = Color(0xFFFF7548);
+
 // ─── Text ───
 const Color kTextPrimary = Color(0xFFEEF0F8);
 const Color kTextSecondary = Color(0xFFA3A9C4);
