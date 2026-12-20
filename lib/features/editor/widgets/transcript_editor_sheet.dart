@@ -244,153 +244,179 @@ class _TranscriptEditorSheetState extends State<TranscriptEditorSheet> {
     );
     final count = _selected.length;
     final query = _search.text.trim();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Text(
-          'Tap words to cut them, or press and drag across a run. The video, '
-          'audio and captions lose that time together. Undo restores it.',
-          style: TextStyle(color: kTextSecondary, fontSize: 12.5, height: 1.4),
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                key: const ValueKey('transcript_search'),
-                controller: _search,
-                onChanged: _onSearch,
-                textInputAction: TextInputAction.search,
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: 'Find words',
-                  prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                  suffixIcon: query.isEmpty
-                      ? null
-                      : IconButton(
-                          tooltip: 'Clear search',
-                          icon: const Icon(Icons.close_rounded, size: 18),
-                          onPressed: () {
-                            _search.clear();
-                            _onSearch('');
-                          },
-                        ),
+    final wordList = DecoratedBox(
+      decoration: BoxDecoration(
+        color: kSurfaceSunken,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: kBorder),
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(12),
+        child: GestureDetector(
+          onLongPressStart: (details) => _dragStart(details.globalPosition),
+          onLongPressMoveUpdate: (details) =>
+              _dragUpdate(details.globalPosition),
+          onLongPressEnd: (_) => _dragAnchor = null,
+          child: Wrap(
+            key: _wrapKey,
+            spacing: 4,
+            runSpacing: 6,
+            children: [
+              for (final word in words)
+                MetaData(
+                  metaData: word.index,
+                  behavior: HitTestBehavior.opaque,
+                  child: _WordChip(
+                    key: ValueKey('transcript_word_${word.index}'),
+                    word: word,
+                    selected: _selected.contains(word.index),
+                    matched: _matches.contains(word.index),
+                    onTap: () => _toggle(word.index),
+                  ),
                 ),
+            ],
+          ),
+        ),
+      ),
+    );
+    // With the keyboard up, on a short phone or at large text sizes the
+    // fixed controls leave no room for the words. The sheet then scrolls as
+    // a whole and the word list keeps a usable height of its own.
+    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxHeight < 260 * textScale + 120;
+        final column = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
+          children: [
+            const Text(
+              'Tap words to cut them, or press and drag across a run. The video, '
+              'audio and captions lose that time together. Undo restores it.',
+              style: TextStyle(
+                color: kTextSecondary,
+                fontSize: 12.5,
+                height: 1.4,
               ),
             ),
-            const SizedBox(width: 8),
-            OutlinedButton.icon(
-              key: const ValueKey('transcript_select_fillers'),
-              onPressed: _fillers.isEmpty ? null : () => _selectAll(_fillers),
-              icon: const Icon(Icons.auto_fix_high_rounded, size: 16),
-              label: Text(_fillers.isEmpty ? 'No fillers' : 'Select fillers'),
-            ),
-          ],
-        ),
-        if (query.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Row(
+            const SizedBox(height: 12),
+            Row(
               children: [
                 Expanded(
-                  child: Text(
-                    _matches.isEmpty
-                        ? 'No matches'
-                        : '${_matches.length} '
-                              '${_matches.length == 1 ? 'match' : 'matches'}',
-                    style: const TextStyle(color: kTextSecondary, fontSize: 12),
+                  child: TextField(
+                    key: const ValueKey('transcript_search'),
+                    controller: _search,
+                    onChanged: _onSearch,
+                    textInputAction: TextInputAction.search,
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText: 'Find words',
+                      prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                      suffixIcon: query.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: 'Clear search',
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                              onPressed: () {
+                                _search.clear();
+                                _onSearch('');
+                              },
+                            ),
+                    ),
                   ),
                 ),
-                if (_matches.isNotEmpty)
-                  TextButton(
-                    key: const ValueKey('transcript_select_matches'),
-                    onPressed: () => _selectAll(
-                      words.where((word) => _matches.contains(word.index)),
-                    ),
-                    child: const Text('Select matches'),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  key: const ValueKey('transcript_select_fillers'),
+                  onPressed: _fillers.isEmpty
+                      ? null
+                      : () => _selectAll(_fillers),
+                  icon: const Icon(Icons.auto_fix_high_rounded, size: 16),
+                  label: Text(
+                    _fillers.isEmpty ? 'No fillers' : 'Select fillers',
                   ),
+                ),
               ],
             ),
-          ),
-        const SizedBox(height: 10),
-        Expanded(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: kSurfaceSunken,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: kBorder),
-            ),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(12),
-              child: GestureDetector(
-                onLongPressStart: (details) =>
-                    _dragStart(details.globalPosition),
-                onLongPressMoveUpdate: (details) =>
-                    _dragUpdate(details.globalPosition),
-                onLongPressEnd: (_) => _dragAnchor = null,
-                child: Wrap(
-                  key: _wrapKey,
-                  spacing: 4,
-                  runSpacing: 6,
+            if (query.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Row(
                   children: [
-                    for (final word in words)
-                      MetaData(
-                        metaData: word.index,
-                        behavior: HitTestBehavior.opaque,
-                        child: _WordChip(
-                          key: ValueKey('transcript_word_${word.index}'),
-                          word: word,
-                          selected: _selected.contains(word.index),
-                          matched: _matches.contains(word.index),
-                          onTap: () => _toggle(word.index),
+                    Expanded(
+                      child: Text(
+                        _matches.isEmpty
+                            ? 'No matches'
+                            : '${_matches.length} '
+                                  '${_matches.length == 1 ? 'match' : 'matches'}',
+                        style: const TextStyle(
+                          color: kTextSecondary,
+                          fontSize: 12,
                         ),
+                      ),
+                    ),
+                    if (_matches.isNotEmpty)
+                      TextButton(
+                        key: const ValueKey('transcript_select_matches'),
+                        onPressed: () => _selectAll(
+                          words.where((word) => _matches.contains(word.index)),
+                        ),
+                        child: const Text('Select matches'),
                       ),
                   ],
                 ),
               ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 10),
-        if (_error != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(
-              _error!,
-              key: const ValueKey('transcript_error'),
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: kError, fontSize: 13),
-            ),
-          ),
-        Row(
-          children: [
-            if (count > 0)
-              TextButton(
-                key: const ValueKey('transcript_clear'),
-                onPressed: () => setState(() {
-                  _selected.clear();
-                  _error = null;
-                }),
-                child: const Text('Clear'),
-              ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: FilledButton.icon(
-                key: const ValueKey('transcript_apply'),
-                onPressed: spans.isEmpty ? null : _apply,
-                icon: const Icon(Icons.content_cut_rounded, size: 18),
-                label: Text(
-                  count == 0
-                      ? 'Select words to cut'
-                      : 'Cut $count ${count == 1 ? 'word' : 'words'} '
-                            '(${formatTranscriptDuration(removed)})',
-                  overflow: TextOverflow.ellipsis,
+            const SizedBox(height: 10),
+            compact
+                ? SizedBox(height: 180, child: wordList)
+                : Expanded(child: wordList),
+            const SizedBox(height: 10),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  _error!,
+                  key: const ValueKey('transcript_error'),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: kError, fontSize: 13),
                 ),
               ),
+            Row(
+              children: [
+                if (count > 0)
+                  TextButton(
+                    key: const ValueKey('transcript_clear'),
+                    onPressed: () => setState(() {
+                      _selected.clear();
+                      _error = null;
+                    }),
+                    child: const Text('Clear'),
+                  ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton.icon(
+                    key: const ValueKey('transcript_apply'),
+                    onPressed: spans.isEmpty ? null : _apply,
+                    icon: const Icon(Icons.content_cut_rounded, size: 18),
+                    label: Text(
+                      count == 0
+                          ? 'Select words to cut'
+                          : 'Cut $count ${count == 1 ? 'word' : 'words'} '
+                                '(${formatTranscriptDuration(removed)})',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
-        ),
-      ],
+        );
+        if (!compact) return column;
+        return SingleChildScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          child: column,
+        );
+      },
     );
   }
 }

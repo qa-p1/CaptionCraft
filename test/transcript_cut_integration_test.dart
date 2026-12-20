@@ -110,6 +110,47 @@ void main() {
     expect(result.timeline!.subtitleEntries, hasLength(2));
   });
 
+  test('a cut elsewhere keeps an untouched cue whose word timings are '
+      'zero-length or outside the cue', () {
+    // Transcribers sometimes emit zero-length words, and a cue trimmed by
+    // hand can leave a word's timing past its end. Neither is a cut word.
+    final odd = SubtitleEntry(
+      id: 'odd',
+      startTime: s(6),
+      endTime: s(8),
+      text: 'Hey there friend',
+      words: [w('Hey', 6, 6), w('there', 6.2, 7), w('friend', 8.2, 8.6)],
+    );
+    final allZero = SubtitleEntry(
+      id: 'zero',
+      startTime: s(8.5),
+      endTime: s(9.5),
+      text: 'Zero words',
+      words: [w('Zero', 8.5, 8.5), w('words', 9, 9)],
+    );
+    final result = TimelineRangeRemoval.remove(
+      timeline: fixture().mergeSubtitleEntries(
+        subtitles: [first, odd, allZero],
+        globalStyle: const SubtitleStyleModel(),
+      ),
+      entries: [first, odd, allZero],
+      spans: [TimelineSpan(s(1.6), s(2))],
+    );
+    expect(result.succeeded, isTrue, reason: result.error);
+    expect(result.entries!.map((cue) => cue.text), [
+      'So,',
+      'this works.',
+      'Hey there friend',
+      'Zero words',
+    ]);
+    expect(result.timeline!.subtitleEntries.map((cue) => cue.text), [
+      'So,',
+      'this works.',
+      'Hey there friend',
+      'Zero words',
+    ]);
+  });
+
   test('a cue without word timings is cut whole', () {
     final whole = SubtitleEntry(
       id: 'whole',

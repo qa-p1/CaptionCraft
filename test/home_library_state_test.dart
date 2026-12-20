@@ -53,4 +53,29 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('the top bar fits a narrow phone at a large text size', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(() {
+      tester.view.resetDevicePixelRatio();
+      tester.view.resetPhysicalSize();
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [currentUserProvider.overrideWithValue(null)],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: const HomeScreen(initialProjects: []),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 2));
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('home_settings_button')), findsOneWidget);
+  });
 }

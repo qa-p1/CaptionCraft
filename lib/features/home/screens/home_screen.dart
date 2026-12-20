@@ -1328,8 +1328,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         : 'SIGNED IN';
     return Row(
       children: [
-        const CaptionCraftLockup(),
-        const Spacer(),
+        // On a narrow phone at a large text size the wordmark shrinks to fit
+        // beside the buttons instead of pushing them off screen.
+        const Expanded(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: CaptionCraftLockup(),
+            ),
+          ),
+        ),
         if (MediaQuery.sizeOf(context).width >= 650)
           Padding(
             padding: const EdgeInsets.only(right: 12),
