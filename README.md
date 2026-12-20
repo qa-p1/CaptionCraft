@@ -4,13 +4,13 @@ A local-first video editor for Android, iOS, macOS, Windows and Linux. Cut a
 multi-track timeline, create word-timed captions, narrate, score and export.
 Connect your own AI and media services only when you need them.
 
-[Release notes](docs/releases/v0.12.0.md) · [API setup](docs/connected-services.md) ·
+[Release notes](docs/releases/v1.0.0.md) · [API setup](docs/connected-services.md) ·
 [Report a bug](https://github.com/qa-p1/CaptionCraft/issues) · [GPL-3.0-or-later](LICENSE)
 
 ## Release status
 
-**v0.12.0 / build 2009** is a draft for testing. See the
-[release notes](docs/releases/v0.12.0.md)
+**v1.0.0 "Studio" / build 2010** is a pre-release for testing. See the
+[release notes](docs/releases/v1.0.0.md)
 for the exact runs, what was verified and what still needs real-device QA.
 Build success does not establish store approval.
 
@@ -51,6 +51,13 @@ choose **Always Allow**.
 
 ## Features
 
+- **Studio tools** in one searchable hub: **edit by transcript** (delete words
+  to cut, filler words in one tap), **detect beats** and cut to the music,
+  **split scenes**, **sync clips by audio**, split-screen and
+  picture-in-picture **layouts**, **framing guides** and **colour labels**.
+- **Blend modes** for overlays and **smooth (motion-interpolated) slow motion**.
+- Export **audio only** (AAC, MP3, WAV, FLAC), a **PNG frame**, **FCPXML 1.10**
+  and **CMX3600 EDL** timelines, and **YouTube chapters**.
 - Multi-track timelines with video, audio, overlays, text, effects, transitions and keyframes.
 - Ripple, roll and slide trims with per-track sync lock, and **auto reframe** that
   follows a subject into 9:16, 4:5, 1:1 or 16:9.
