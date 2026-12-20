@@ -39,10 +39,26 @@ abstract interface class VaultStorage {
   Future<void> writeCloud(Map<String, dynamic> envelope, int expectedRevision);
 }
 
+/// macOS release builds are ad-hoc signed (no team identifier), and the data
+/// protection keychain rejects such apps with errSecMissingEntitlement
+/// (-34018), so keys go to the login keychain instead. flutter_secure_storage
+/// 10.0.0's native side reads `useDataProtectionKeyChain`, not the
+/// `usesDataProtectionKeychain` key that [MacOsOptions] writes, so both are
+/// sent. Other platforms ignore these options.
+class _MacLoginKeychain extends MacOsOptions {
+  const _MacLoginKeychain() : super(usesDataProtectionKeychain: false);
+
+  @override
+  Map<String, String> toMap() => <String, String>{
+    ...super.toMap(),
+    'useDataProtectionKeyChain': 'false',
+  };
+}
+
 class DeviceVaultStorage implements VaultStorage {
   DeviceVaultStorage(this.uid);
   final String uid;
-  static const _secure = FlutterSecureStorage();
+  static const _secure = FlutterSecureStorage(mOptions: _MacLoginKeychain());
   String get _localKey =>
       'captioncraft_api_vault_v1_${base64Url.encode(utf8.encode(uid))}';
   DocumentReference<Map<String, dynamic>> get _document => FirebaseFirestore
