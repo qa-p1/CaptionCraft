@@ -297,14 +297,17 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
   }
 
   /// GIFs go to the gallery as images so they stay animated.
-  Future<void> _putInGallery(String outputPath) => widget.settings.isGif
+  Future<void> _putInGallery(String outputPath) =>
+      widget.settings.isGif || widget.settings.isStillFrame
       ? Gal.putImage(outputPath)
       : Gal.putVideo(outputPath);
 
   Future<bool> _initializePreview(String videoPath) async {
     // Platform video players do not decode GIF; the success screen shows the
     // animation with Image.file instead.
-    if (widget.settings.isGif) return File(videoPath).exists();
+    if (widget.settings.isGif || widget.settings.isStillFrame) {
+      return File(videoPath).exists();
+    }
     VideoPlayerController? createdController;
     try {
       _previewController?.dispose();
@@ -672,7 +675,10 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
     final controller = _previewController;
     final canPreview =
         _previewReady && controller != null && controller.value.isInitialized;
-    final gifPath = widget.settings.isGif && _previewReady ? _outputPath : null;
+    final gifPath =
+        (widget.settings.isGif || widget.settings.isStillFrame) && _previewReady
+        ? _outputPath
+        : null;
     return ListView(
       key: const ValueKey('success'),
       padding: const EdgeInsets.fromLTRB(18, 14, 18, 34),

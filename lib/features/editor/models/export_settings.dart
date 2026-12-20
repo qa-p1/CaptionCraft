@@ -30,6 +30,9 @@ enum ExportFormat {
 
   /// The full timeline mix as lossless FLAC.
   audioFlac,
+
+  /// One rendered frame (effects, text and captions included) as a PNG.
+  framePng,
 }
 
 /// One-tap starting points. Picking one sets the individual options, which
@@ -46,6 +49,9 @@ class ExportSettings {
   final ExportRange range;
   final ExportFormat format;
 
+  /// Timeline time of the frame a [ExportFormat.framePng] export saves.
+  final Duration stillFramePosition;
+
   const ExportSettings({
     this.resolution = ExportResolution.original,
     this.frameRate = ExportFrameRate.source,
@@ -55,6 +61,7 @@ class ExportSettings {
     this.saveToGallery = true,
     this.range = ExportRange.entireTimeline,
     this.format = ExportFormat.mp4H264,
+    this.stillFramePosition = Duration.zero,
   });
 
   /// GIFs are capped well below video resolutions: past 480p they grow to
@@ -77,8 +84,11 @@ class ExportSettings {
   /// Renders only the mixed timeline audio; no picture is encoded.
   bool get isAudioOnly => audioFormats.contains(format);
 
+  /// Saves a single rendered frame as an image.
+  bool get isStillFrame => format == ExportFormat.framePng;
+
   /// Moving-picture deliverables: MP4 and GIF.
-  bool get isVideo => !isAudioOnly;
+  bool get isVideo => !isAudioOnly && !isStillFrame;
 
   String get fileExtension => switch (format) {
     ExportFormat.mp4H264 || ExportFormat.mp4Hevc => 'mp4',
@@ -87,11 +97,12 @@ class ExportSettings {
     ExportFormat.audioMp3 => 'mp3',
     ExportFormat.audioWav => 'wav',
     ExportFormat.audioFlac => 'flac',
+    ExportFormat.framePng => 'png',
   };
 
   /// Whether the file will carry an audio stream. GIF has no audio; an audio
   /// master always does.
-  bool get includesAudio => isAudioOnly || (includeAudio && !isGif);
+  bool get includesAudio => isAudioOnly || (includeAudio && isVideo && !isGif);
 
   /// Bitrate for lossy audio masters; null for lossless formats.
   String? get audioBitrate {
@@ -156,6 +167,7 @@ class ExportSettings {
     ExportFormat.audioMp3 => 'Audio · MP3',
     ExportFormat.audioWav => 'Audio · WAV',
     ExportFormat.audioFlac => 'Audio · FLAC',
+    ExportFormat.framePng => 'Frame · PNG',
   };
 
   int? get targetHeight {
@@ -271,6 +283,7 @@ class ExportSettings {
     bool? saveToGallery,
     ExportRange? range,
     ExportFormat? format,
+    Duration? stillFramePosition,
   }) {
     return ExportSettings(
       resolution: resolution ?? this.resolution,
@@ -281,6 +294,7 @@ class ExportSettings {
       saveToGallery: saveToGallery ?? this.saveToGallery,
       range: range ?? this.range,
       format: format ?? this.format,
+      stillFramePosition: stillFramePosition ?? this.stillFramePosition,
     );
   }
 }

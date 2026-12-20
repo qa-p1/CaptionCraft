@@ -20,6 +20,7 @@ class ExportOutputTransaction {
     '.mp3',
     '.wav',
     '.flac',
+    '.png',
   };
 
   String get _extension => p.extension(destination.path).toLowerCase();
@@ -35,7 +36,7 @@ class ExportOutputTransaction {
       p.extension(destination.path).toLowerCase(),
     )) {
       throw ArgumentError(
-        'Choose an MP4, GIF, M4A, MP3, WAV or FLAC export destination.',
+        'Choose an MP4, GIF, M4A, MP3, WAV, FLAC or PNG export destination.',
       );
     }
     await destination.parent.create(recursive: true);

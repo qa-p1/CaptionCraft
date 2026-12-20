@@ -7,7 +7,7 @@ import '../../../core/utils/audio_export_encoders.dart';
 import '../models/export_settings.dart';
 
 /// What the export produces.
-enum ExportOutputKind { video, audio }
+enum ExportOutputKind { video, audio, frame }
 
 /// Professional delivery settings for the final timeline render.
 class ExportDialog extends StatefulWidget {
@@ -17,11 +17,15 @@ class ExportDialog extends StatefulWidget {
   /// Decides which audio-only formats this device can encode.
   final AudioExportEncoders? audioEncoders;
 
+  /// The playhead. When given, the dialog offers saving that frame as a PNG.
+  final Duration? stillFramePosition;
+
   const ExportDialog({
     super.key,
     required this.onExport,
     this.hasWorkArea = false,
     this.audioEncoders,
+    this.stillFramePosition,
   });
 
   @override
@@ -68,23 +72,36 @@ class _ExportDialogState extends State<ExportDialog> {
   void _selectKind(ExportOutputKind kind) {
     if (kind == _kind) return;
     setState(() {
-      if (_kind == ExportOutputKind.video) _videoSettings = _settings;
+      final previous = _kind;
+      if (previous == ExportOutputKind.video) _videoSettings = _settings;
+      // A frame has no range, so leaving it keeps the range chosen before.
+      final range = previous == ExportOutputKind.frame
+          ? _videoSettings.range
+          : _settings.range;
       _kind = kind;
       switch (kind) {
         case ExportOutputKind.video:
-          _settings = _videoSettings.copyWith(range: _settings.range);
+          _settings = _videoSettings.copyWith(range: range);
         case ExportOutputKind.audio:
           final formats = _audioFormats ?? const [];
-          _settings = _settings.copyWith(
+          _settings = _videoSettings.copyWith(
             format: formats.isEmpty ? ExportFormat.audioAac : formats.first,
             quality: ExportQuality.high,
+            range: range,
+          );
+        case ExportOutputKind.frame:
+          _settings = _videoSettings.copyWith(
+            format: ExportFormat.framePng,
+            resolution: ExportResolution.original,
+            range: ExportRange.entireTimeline,
+            stillFramePosition: widget.stillFramePosition ?? Duration.zero,
           );
       }
     });
   }
 
   bool get _canExport => switch (_kind) {
-    ExportOutputKind.video => true,
+    ExportOutputKind.video || ExportOutputKind.frame => true,
     ExportOutputKind.audio =>
       _audioFormats?.contains(_settings.format) ?? false,
   };
@@ -110,7 +127,8 @@ class _ExportDialogState extends State<ExportDialog> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (widget.hasWorkArea) ...[
+                    if (widget.hasWorkArea &&
+                        _kind != ExportOutputKind.frame) ...[
                       _sectionLabel('RANGE'),
                       const SizedBox(height: 8),
                       _choiceWrap<ExportRange>(
@@ -130,6 +148,8 @@ class _ExportDialogState extends State<ExportDialog> {
                     const SizedBox(height: 18),
                     if (_kind == ExportOutputKind.audio)
                       _buildAudioOptions()
+                    else if (_kind == ExportOutputKind.frame)
+                      _buildFrameOptions()
                     else
                       ..._buildVideoOptions(gif),
                   ],
@@ -149,30 +169,34 @@ class _ExportDialogState extends State<ExportDialog> {
       runSpacing: 8,
       children: [
         for (final kind in ExportOutputKind.values)
-          ChoiceChip(
-            key: ValueKey('export_kind_${kind.name}'),
-            avatar: Icon(
-              switch (kind) {
-                ExportOutputKind.video => Icons.movie_creation_outlined,
-                ExportOutputKind.audio => Icons.graphic_eq_rounded,
-              },
-              size: 16,
-              color: kind == _kind ? kAccent : kTextSecondary,
+          if (kind != ExportOutputKind.frame ||
+              widget.stillFramePosition != null)
+            ChoiceChip(
+              key: ValueKey('export_kind_${kind.name}'),
+              avatar: Icon(
+                switch (kind) {
+                  ExportOutputKind.video => Icons.movie_creation_outlined,
+                  ExportOutputKind.audio => Icons.graphic_eq_rounded,
+                  ExportOutputKind.frame => Icons.image_outlined,
+                },
+                size: 16,
+                color: kind == _kind ? kAccent : kTextSecondary,
+              ),
+              label: Text(switch (kind) {
+                ExportOutputKind.video => 'Video',
+                ExportOutputKind.audio => 'Audio only',
+                ExportOutputKind.frame => 'Frame (PNG)',
+              }),
+              selected: kind == _kind,
+              showCheckmark: false,
+              side: BorderSide(color: kind == _kind ? kAccent : kBorder),
+              labelStyle: TextStyle(
+                color: kind == _kind ? kTextPrimary : kTextSecondary,
+                fontSize: 13,
+                fontWeight: kind == _kind ? FontWeight.w800 : FontWeight.w600,
+              ),
+              onSelected: _isExporting ? null : (_) => _selectKind(kind),
             ),
-            label: Text(switch (kind) {
-              ExportOutputKind.video => 'Video',
-              ExportOutputKind.audio => 'Audio only',
-            }),
-            selected: kind == _kind,
-            showCheckmark: false,
-            side: BorderSide(color: kind == _kind ? kAccent : kBorder),
-            labelStyle: TextStyle(
-              color: kind == _kind ? kTextPrimary : kTextSecondary,
-              fontSize: 13,
-              fontWeight: kind == _kind ? FontWeight.w800 : FontWeight.w600,
-            ),
-            onSelected: _isExporting ? null : (_) => _selectKind(kind),
-          ),
       ],
     );
   }
@@ -267,6 +291,69 @@ class _ExportDialogState extends State<ExportDialog> {
           'master effect, exactly as in the video export.',
           style: TextStyle(color: kTextSecondary, fontSize: 12),
         ),
+      ],
+    );
+  }
+
+  Widget _buildFrameOptions() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: kSurfaceElevated,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: kBorder),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.image_outlined, color: kAccent, size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Frame at ${formatStillFramePosition(_settings.stillFramePosition)}'
+                  ' (playhead), with every effect, title and caption.',
+                  key: const ValueKey('export_frame_position'),
+                  style: const TextStyle(color: kTextPrimary, fontSize: 13),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        _sectionLabel('RESOLUTION'),
+        const SizedBox(height: 8),
+        _choiceWrap<ExportResolution>(
+          values: ExportResolution.values,
+          selected: _settings.resolution,
+          label: (value) => switch (value) {
+            ExportResolution.original => 'Original',
+            ExportResolution.p1080 => '1080p',
+            ExportResolution.p720 => '720p',
+            ExportResolution.p480 => '480p',
+          },
+          onSelected: (value) => _update(_settings.copyWith(resolution: value)),
+        ),
+        const SizedBox(height: 12),
+        _buildToggleRow(
+          key: const ValueKey('export_captions_toggle'),
+          icon: Icons.closed_caption_rounded,
+          label: 'Include captions',
+          value: _settings.burnSubtitles,
+          onChanged: (value) =>
+              _update(_settings.copyWith(burnSubtitles: value)),
+        ),
+        if (_supportsGallery)
+          _buildToggleRow(
+            key: const ValueKey('export_gallery_toggle'),
+            icon: Icons.photo_library_outlined,
+            label: 'Copy to gallery',
+            value: _settings.saveToGallery,
+            onChanged: (value) =>
+                _update(_settings.copyWith(saveToGallery: value)),
+          ),
       ],
     );
   }
@@ -561,7 +648,9 @@ class _ExportDialogState extends State<ExportDialog> {
                       ),
                     )
                   : Icon(
-                      _settings.isAudioOnly
+                      _settings.isStillFrame
+                          ? Icons.image_outlined
+                          : _settings.isAudioOnly
                           ? Icons.graphic_eq_rounded
                           : _settings.isGif
                           ? Icons.gif_box_outlined
@@ -571,6 +660,8 @@ class _ExportDialogState extends State<ExportDialog> {
               label: Text(
                 _isExporting
                     ? 'Starting…'
+                    : _settings.isStillFrame
+                    ? 'Save frame'
                     : _settings.isAudioOnly
                     ? 'Export audio'
                     : _settings.isGif
@@ -739,4 +830,18 @@ class _PresetCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// `mm:ss.cc` (or `h:mm:ss.cc`) for the frame-export label.
+String formatStillFramePosition(Duration position) {
+  final safe = position.isNegative ? Duration.zero : position;
+  final hours = safe.inHours;
+  final minutes = safe.inMinutes.remainder(60).toString().padLeft(2, '0');
+  final seconds = safe.inSeconds.remainder(60).toString().padLeft(2, '0');
+  final hundredths = (safe.inMilliseconds.remainder(1000) ~/ 10)
+      .toString()
+      .padLeft(2, '0');
+  return hours > 0
+      ? '$hours:$minutes:$seconds.$hundredths'
+      : '$minutes:$seconds.$hundredths';
 }

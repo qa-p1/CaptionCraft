@@ -135,6 +135,7 @@ class TimelineExportService {
     void Function(String stage)? onStage,
   }) async {
     final audioOnly = settings.isAudioOnly;
+    final stillFrame = settings.isStillFrame;
     if (!audioOnly) _validateRenderableColorPipeline(timeline);
     final visualClips = _visibleVisualClips(timeline);
     if (visualClips.isEmpty && !audioOnly) {
@@ -233,9 +234,12 @@ class TimelineExportService {
           .map((asset) => asset.id)
           .toSet()
           .length;
+      final stillFrameTime = stillFrame
+          ? stillFrameTimeFor(settings, canvasSize, timelineDuration)
+          : null;
       final storageEstimate = estimateStorageRequirements(
         canvasSize: canvasSize,
-        duration: timelineDuration,
+        duration: stillFrame ? const Duration(seconds: 1) : timelineDuration,
         quality: settings.quality,
         includeAudio: settings.includesAudio,
         networkAssetCount: networkAssetCount,
@@ -289,6 +293,14 @@ class TimelineExportService {
                   clip.type == TimelineTrackType.sticker)) {
             continue;
           }
+          // A still frame needs only the pictures under the playhead.
+          if (stillFrameTime != null &&
+              (track.section == TimelineTrackSection.audio ||
+                  clip.type == TimelineTrackType.audio ||
+                  clip.startTime > stillFrameTime ||
+                  clip.endTime <= stillFrameTime)) {
+            continue;
+          }
 
           final sourcePath = await resolveSourcePath(clip);
           final asset = timeline.assetForClip(clip);
@@ -325,7 +337,9 @@ class TimelineExportService {
         }
       }
 
-      if (!audioOnly && !renderInputs.any((input) => input.isVisual)) {
+      if (!audioOnly &&
+          !stillFrame &&
+          !renderInputs.any((input) => input.isVisual)) {
         throw Exception('No readable visual clips were found.');
       }
       if (audioOnly && !_hasAudibleInput(timeline, renderInputs, settings)) {
@@ -364,12 +378,18 @@ class TimelineExportService {
       exportJob.checkCancelled();
       final outputFile = File(outputTransaction.renderPath);
 
-      onStage?.call(audioOnly ? 'Mixing audio' : 'Rendering timeline');
+      onStage?.call(
+        audioOnly
+            ? 'Mixing audio'
+            : stillFrame
+            ? 'Rendering frame'
+            : 'Rendering timeline',
+      );
       try {
         await _execute(
           args,
           job: exportJob,
-          expectedDuration: range.duration,
+          expectedDuration: stillFrameTime ?? range.duration,
           captionsExpected: assPath != null,
           onProgress: (value) {
             onProgress?.call(0.1 + value * 0.84);
@@ -400,15 +420,16 @@ class TimelineExportService {
       final hasExpectedStreams = audioOnly
           ? outputInfo['hasAudio'] == true
           : outputWidth > 0 && outputHeight > 0;
-      if (!hasExpectedStreams || outputDurationMs <= 0) {
+      if (!hasExpectedStreams || (!stillFrame && outputDurationMs <= 0)) {
         throw Exception('The exported file failed media validation.');
       }
       final allowedDurationDifference = math.max(
         1000,
         (range.duration.inMilliseconds * 0.06).round(),
       );
-      if ((outputDurationMs - range.duration.inMilliseconds).abs() >
-          allowedDurationDifference) {
+      if (!stillFrame &&
+          (outputDurationMs - range.duration.inMilliseconds).abs() >
+              allowedDurationDifference) {
         throw Exception(
           'Export duration mismatch: expected '
           '${range.duration.inSeconds}s, got '
@@ -515,6 +536,29 @@ class TimelineExportService {
       );
     }
     _validateRenderableColorPipeline(timeline);
+    final stillFrameTime = settings.isStillFrame
+        ? TimelineExportService.stillFrameTime(
+            settings.stillFramePosition,
+            framesPerSecond: canvasSize.framesPerSecond,
+            timelineDuration: timelineDuration,
+          )
+        : null;
+    if (stillFrameTime != null) {
+      // Only layers under the playhead can contribute to that frame. Leaving
+      // the rest out keeps a single-frame render from decoding every clip.
+      inputs = [
+        for (final (index, input)
+            in inputs
+                .where(
+                  (input) =>
+                      input.isVisual &&
+                      input.clip.startTime <= stillFrameTime &&
+                      input.clip.endTime > stillFrameTime,
+                )
+                .indexed)
+          input.withIndex(index),
+      ];
+    }
     final args = <String>['-hide_banner', '-y'];
     for (final input in inputs) {
       args.addAll(_inputArguments(input));
@@ -569,6 +613,32 @@ class TimelineExportService {
     args
       ..addAll(['-filter_complex', filterGraph])
       ..addAll(['-map', '[vout]']);
+
+    if (stillFrameTime != null) {
+      // Output frames sit exactly on k/fps. Seeking half a frame early keeps
+      // decimal rounding from skipping to the following frame.
+      final halfFrame = Duration(
+        microseconds:
+            Duration.microsecondsPerSecond ~/ (canvasSize.framesPerSecond * 2),
+      );
+      final seek = stillFrameTime - halfFrame;
+      args.addAll([
+        '-an',
+        if (seek > Duration.zero) ...['-ss', _seconds(seek)],
+        '-frames:v',
+        '1',
+        '-update',
+        '1',
+        '-c:v',
+        'png',
+        '-pix_fmt',
+        'rgb24',
+        '-f',
+        'image2',
+        outputPath,
+      ]);
+      return args;
+    }
 
     final hasAudioOutput = _hasAudibleInput(timeline, inputs, settings);
     if (hasAudioOutput) {
@@ -722,6 +792,41 @@ class TimelineExportService {
       outputPath,
     ]);
     return args;
+  }
+
+  /// [stillFrameTime] for a frame export's own playhead.
+  static Duration stillFrameTimeFor(
+    ExportSettings settings,
+    ExportCanvasSize canvasSize,
+    Duration timelineDuration,
+  ) => stillFrameTime(
+    settings.stillFramePosition,
+    framesPerSecond: canvasSize.framesPerSecond,
+    timelineDuration: timelineDuration,
+  );
+
+  /// The timeline time of the output frame shown at [position]: snapped down
+  /// to the frame grid and kept inside the timeline.
+  static Duration stillFrameTime(
+    Duration position, {
+    required int framesPerSecond,
+    required Duration timelineDuration,
+  }) {
+    final fps = math.max(1, framesPerSecond);
+    final frameCount = math.max(
+      1,
+      (timelineDuration.inMicroseconds * fps / Duration.microsecondsPerSecond)
+          .ceil(),
+    );
+    // The small bias keeps a playhead stored in whole microseconds (1/30 s
+    // is 33333 µs) on its own frame instead of the one before it.
+    final requested =
+        (position.inMicroseconds * fps / Duration.microsecondsPerSecond + 1e-3)
+            .floor();
+    final frame = requested.clamp(0, frameCount - 1);
+    return Duration(
+      microseconds: (frame * Duration.microsecondsPerSecond / fps).round(),
+    );
   }
 
   static String _hdr10X265Parameters(EditorColorManagementSettings management) {

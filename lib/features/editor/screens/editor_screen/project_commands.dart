@@ -514,6 +514,7 @@ extension _EditorProjectCommands on _EditorScreenState {
                     .workspaceSettings
                     .normalizedWorkAreaEnd !=
                 null,
+        stillFramePosition: ref.read(playbackProvider).position,
         onExport: (settings) {
           Navigator.pop(context);
           unawaited(_openExportVideoScreen(settings));
@@ -531,13 +532,17 @@ extension _EditorProjectCommands on _EditorScreenState {
             .replaceAll(RegExp(r'[^\w\- ]+'), '')
             .trim();
         destinationPath = await FilePicker.platform.saveFile(
-          dialogTitle: settings.isAudioOnly
+          dialogTitle: settings.isStillFrame
+              ? 'Save frame'
+              : settings.isAudioOnly
               ? 'Export audio'
               : settings.isGif
               ? 'Export GIF'
               : 'Export video',
           fileName:
-              '${safeName.isEmpty ? 'CaptionCraft' : safeName}.$extension',
+              '${safeName.isEmpty ? 'CaptionCraft' : safeName}'
+              '${settings.isStillFrame ? ' frame ${settings.stillFramePosition.inSeconds}s' : ''}'
+              '.$extension',
           type: FileType.custom,
           allowedExtensions: [extension],
         );
