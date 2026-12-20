@@ -299,6 +299,14 @@ extension _EditorDockTools on _EditorScreenState {
             : null,
       ),
       _ActionSpec(
+        key: const ValueKey('dock_tool_layouts'),
+        group: 'Transform',
+        label: 'Layout',
+        tooltip: 'Split screen or picture-in-picture for the selected clips',
+        icon: Icons.dashboard_outlined,
+        onTap: visual ? _openLayoutTemplates : null,
+      ),
+      _ActionSpec(
         group: 'Transform',
         label: 'Fill',
         tooltip: 'Fill the canvas',

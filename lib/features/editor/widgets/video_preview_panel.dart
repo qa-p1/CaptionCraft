@@ -115,6 +115,55 @@ Size previewVisibleMediaSizeForTesting({
   };
 }
 
+/// A still image (photo or sticker) cropped in source space and then fitted
+/// into [width] x [height], the order export uses. Returns null when there is
+/// no crop or the source size is unknown, so callers keep their usual path.
+///
+/// [image] builds the picture at the given logical size, stretched to it.
+@visibleForTesting
+Widget? previewSourceCroppedStill({
+  required Widget Function(double width, double height) image,
+  required Size? sourceSize,
+  required ClipCropSettings crop,
+  required ClipFitMode fitMode,
+  required double width,
+  required double height,
+}) {
+  if (crop.isIdentity ||
+      sourceSize == null ||
+      !(sourceSize.width > 0) ||
+      !(sourceSize.height > 0) ||
+      !sourceSize.width.isFinite ||
+      !sourceSize.height.isFinite) {
+    return null;
+  }
+  final fit = switch (fitMode) {
+    ClipFitMode.cover => BoxFit.cover,
+    ClipFitMode.contain => BoxFit.contain,
+    ClipFitMode.stretch => BoxFit.fill,
+  };
+  return SizedBox(
+    width: width,
+    height: height,
+    child: FittedBox(
+      fit: fit,
+      clipBehavior: Clip.hardEdge,
+      child: _cropSourcePreview(
+        child: image(sourceSize.width, sourceSize.height),
+        sourceWidth: sourceSize.width,
+        sourceHeight: sourceSize.height,
+        crop: crop,
+      ),
+    ),
+  );
+}
+
+Size? _metadataSourceSize(EditorAssetReference? asset) {
+  final width = (asset?.metadata['width'] as num?)?.toDouble() ?? 0;
+  final height = (asset?.metadata['height'] as num?)?.toDouble() ?? 0;
+  return width > 0 && height > 0 ? Size(width, height) : null;
+}
+
 Widget _cropSourcePreview({
   required Widget child,
   required double sourceWidth,
@@ -3497,8 +3546,56 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
     final allowContinuousDecoder =
         livePreviewDecoderClipIds == null ||
         livePreviewDecoderClipIds.contains(item.clip.id);
+    // Cropped photos and stickers crop their source before the fit, as
+    // export does, so split-screen cells and crops match the render.
+    final isStill =
+        !isAnimatedImage &&
+        (item.asset.type == EditorAssetType.image ||
+            item.asset.type == EditorAssetType.gif ||
+            item.asset.type == EditorAssetType.sticker) &&
+        (hasLocalFile || previewUrl != null);
+    final croppedStill = !isStill
+        ? null
+        : previewSourceCroppedStill(
+            image: (width, height) {
+              final decodeWidth = calculatePreviewDecodeDimensionForTesting(
+                logicalExtent: baseWidth / item.clip.crop.visibleWidth,
+                devicePixelRatio: pixelRatio,
+              );
+              return hasLocalFile
+                  ? Image.file(
+                      localFile!,
+                      width: width,
+                      height: height,
+                      fit: BoxFit.fill,
+                      cacheWidth: decodeWidth,
+                      filterQuality: FilterQuality.low,
+                      gaplessPlayback: true,
+                      errorBuilder: (_, _, _) =>
+                          _buildMissingOverlay(item.clip.label),
+                    )
+                  : Image.network(
+                      previewUrl!,
+                      width: width,
+                      height: height,
+                      fit: BoxFit.fill,
+                      cacheWidth: decodeWidth,
+                      filterQuality: FilterQuality.low,
+                      gaplessPlayback: true,
+                      errorBuilder: (_, _, _) =>
+                          _buildMissingOverlay(item.clip.label),
+                    );
+            },
+            sourceSize: _metadataSourceSize(item.asset),
+            crop: item.clip.crop,
+            fitMode: item.clip.fitMode,
+            width: baseWidth,
+            height: previewHeight,
+          );
     Widget child;
-    if (isAnimatedImage && !allowContinuousDecoder) {
+    if (croppedStill != null) {
+      child = croppedStill;
+    } else if (isAnimatedImage && !allowContinuousDecoder) {
       child = _buildDeferredMediaPreview(item.clip.label);
     } else if (isAnimatedImage && (hasLocalFile || remoteMediaUrl != null)) {
       child = _TimelineGifPreview(
@@ -3629,7 +3726,9 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
     // Video is cropped in source space before fitting. Applying this target-
     // space fallback as well would crop video overlays twice.
     if (item.asset.type != EditorAssetType.video && !isAnimatedImage) {
-      child = _applyNormalizedCropPreview(child, item.clip.crop);
+      if (croppedStill == null) {
+        child = _applyNormalizedCropPreview(child, item.clip.crop);
+      }
       child = _applyClipMediaEffects(
         child,
         item.clip,
@@ -3967,6 +4066,49 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
           playbackPosition,
           timeline: timeline,
         ),
+      );
+    } else if (!isAnimatedImage &&
+        (hasLocalFile || previewUrl != null) &&
+        !clip.crop.isIdentity &&
+        _metadataSourceSize(asset) != null) {
+      final decodeWidth = calculatePreviewDecodeDimensionForTesting(
+        logicalExtent: constraints.maxWidth / clip.crop.visibleWidth,
+        devicePixelRatio: pixelRatio,
+      );
+      // Crop the source before the fit, as export does.
+      child = previewSourceCroppedStill(
+        image: (width, height) => hasLocalFile
+            ? Image.file(
+                File(localPath),
+                width: width,
+                height: height,
+                fit: BoxFit.fill,
+                cacheWidth: decodeWidth,
+                filterQuality: FilterQuality.medium,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => _buildMissingOverlay(clip.label),
+              )
+            : Image.network(
+                previewUrl!,
+                width: width,
+                height: height,
+                fit: BoxFit.fill,
+                cacheWidth: decodeWidth,
+                filterQuality: FilterQuality.medium,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => _buildMissingOverlay(clip.label),
+              ),
+        sourceSize: _metadataSourceSize(asset),
+        crop: clip.crop,
+        fitMode: clip.fitMode,
+        width: constraints.maxWidth,
+        height: constraints.maxHeight,
+      )!;
+      child = _applyClipMediaEffects(
+        child,
+        clip,
+        playbackPosition,
+        timeline: timeline,
       );
     } else if (hasLocalFile) {
       child = Image.file(

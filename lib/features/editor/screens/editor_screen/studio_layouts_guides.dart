@@ -1,0 +1,150 @@
+part of '../editor_screen.dart';
+
+/// Studio tools: split-screen and picture-in-picture layouts, framing guides
+/// over the preview, and colour labels for clips.
+extension _EditorStudioLayoutsGuides on _EditorScreenState {
+  /// Arranges the selected visual clips (2 to 4, playing at the same time)
+  /// in a split-screen or picture-in-picture layout, as one undoable edit.
+  Future<void> _openLayoutTemplates() async {
+    final editorState = ref.read(editorProvider);
+    final selectedIds = {
+      ...editorState.selectedClipIds,
+      ?editorState.selectedClipId,
+    };
+    final timeline = editorState.timeline;
+    final clips = LayoutTemplates.slotOrder(timeline, selectedIds);
+    if (clips.length < 2) {
+      SnackBarHelper.showError(
+        context,
+        'Select 2 to 4 video or photo clips that play at the same time.',
+      );
+      return;
+    }
+    final nonVisual = clips.where((clip) => !clip.type.isVisualMedia);
+    if (nonVisual.isNotEmpty) {
+      SnackBarHelper.showError(
+        context,
+        'Layouts arrange video, photo, GIF and sticker clips. '
+        'Deselect "${nonVisual.first.label}".',
+      );
+      return;
+    }
+    ref
+        .read(playbackProvider.notifier)
+        .requestTransport(PlaybackTransportCommand.pause);
+    final canvasAspect = await _layoutCanvasAspect(timeline);
+    final sourceAspects = <String, double>{};
+    for (final clip in clips) {
+      final aspect = await _layoutSourceAspect(timeline, clip);
+      if (aspect != null) sourceAspects[clip.id] = aspect;
+    }
+    if (!mounted) return;
+    final unknown = clips.where((clip) => !sourceAspects.containsKey(clip.id));
+    if (unknown.isNotEmpty) {
+      SnackBarHelper.showError(
+        context,
+        'The size of "${unknown.first.label}" could not be read. '
+        'Relink its media and try again.',
+      );
+      return;
+    }
+    final clipIds = [for (final clip in clips) clip.id];
+    final applied = await showModalBottomSheet<LayoutTemplate>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.3),
+      builder: (_) => LayoutTemplatesSheet(
+        clipLabels: [for (final clip in clips) clip.label],
+        canvasAspect: canvasAspect,
+        onApply: (template, gap, reverseOrder) {
+          final result = LayoutTemplates.apply(
+            ref.read(editorProvider).timeline,
+            clipIds: clipIds,
+            template: template,
+            gap: gap,
+            canvasAspect: canvasAspect,
+            sourceAspects: sourceAspects,
+            reverseOrder: reverseOrder,
+          );
+          final next = result.timeline;
+          if (next == null) return result.error ?? 'Nothing was arranged.';
+          ref.read(editorProvider.notifier).setTimeline(next);
+          return null;
+        },
+      ),
+    );
+    if (!mounted || applied == null) return;
+    SnackBarHelper.showSuccess(context, 'Arranged as ${applied.label}');
+  }
+
+  /// The project canvas shape (width / height), as export resolves it.
+  Future<double> _layoutCanvasAspect(EditorTimeline timeline) async {
+    final canvas = timeline.canvasSettings;
+    final customWidth = canvas.customWidth;
+    final customHeight = canvas.customHeight;
+    if (customWidth != null &&
+        customHeight != null &&
+        customWidth > 0 &&
+        customHeight > 0) {
+      return customWidth / customHeight;
+    }
+    switch (canvas.aspectRatioPreset) {
+      case CanvasAspectRatioPreset.ratio16x9:
+        return 16 / 9;
+      case CanvasAspectRatioPreset.ratio9x16:
+        return 9 / 16;
+      case CanvasAspectRatioPreset.ratio1x1:
+        return 1;
+      case CanvasAspectRatioPreset.ratio4x5:
+        return 4 / 5;
+      case CanvasAspectRatioPreset.original:
+        // Export sizes an "Original" canvas from the earliest visible
+        // visual clip.
+        final first = timeline.tracks
+            .where((track) => track.isVisualLayer && !track.isHidden)
+            .expand((track) => track.clips)
+            .where(
+              (clip) =>
+                  clip.enabled &&
+                  clip.type.isVisualMedia &&
+                  clip.endTime > clip.startTime,
+            )
+            .fold<TimelineClip?>(
+              null,
+              (best, clip) =>
+                  best == null || clip.startTime < best.startTime ? clip : best,
+            );
+        if (first != null) {
+          final aspect = await _layoutSourceAspect(timeline, first);
+          if (aspect != null) return aspect;
+        }
+        return 16 / 9;
+    }
+  }
+
+  /// Width / height of a clip's media, from its metadata or a probe.
+  Future<double?> _layoutSourceAspect(
+    EditorTimeline timeline,
+    TimelineClip clip,
+  ) async {
+    final asset = timeline.assetForClip(clip);
+    var width = (asset?.metadata['width'] as num?)?.toDouble() ?? 0;
+    var height = (asset?.metadata['height'] as num?)?.toDouble() ?? 0;
+    if (width > 0 && height > 0) return width / height;
+    final sourcePath = asset?.sourcePath?.trim();
+    if (sourcePath == null ||
+        sourcePath.isEmpty ||
+        !await File(sourcePath).exists()) {
+      return null;
+    }
+    try {
+      final info = await FFmpegService.getMediaInfo(sourcePath);
+      width = (info['width'] as num?)?.toDouble() ?? 0;
+      height = (info['height'] as num?)?.toDouble() ?? 0;
+    } catch (_) {
+      return null;
+    }
+    return width > 0 && height > 0 ? width / height : null;
+  }
+}

@@ -98,6 +98,8 @@ import '../../../core/utils/scene_detection_service.dart';
 import '../services/timeline_beat_scene_edits.dart';
 import '../widgets/beat_detection_sheet.dart';
 import '../widgets/scene_split_sheet.dart';
+import '../services/layout_templates.dart';
+import '../widgets/layout_templates_sheet.dart';
 import '../widgets/keyframe_graph_editor.dart';
 import '../widgets/advanced_color_controls.dart';
 import '../widgets/video_scopes_panel.dart';
@@ -136,6 +138,7 @@ part 'editor_screen/dock_models.dart';
 part 'editor_screen/giphy_picker_sheet.dart';
 part 'editor_screen/studio_transcript_sync.dart';
 part 'editor_screen/studio_beats_scenes.dart';
+part 'editor_screen/studio_layouts_guides.dart';
 
 /// Main editor screen with 3-panel layout:
 /// Video Preview (top-left), Style Panel (top-right), Timeline (bottom).
