@@ -5644,6 +5644,30 @@ class _TimelineClipBlock extends StatelessWidget {
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
+                        // Colour label: a light wash over the body and a
+                        // solid band along the bottom edge, so it reads
+                        // against any track colour and the gold selection.
+                        if (clip.colorLabel != ClipColorLabel.none) ...[
+                          IgnorePointer(
+                            child: ColoredBox(
+                              color: clip.colorLabel.color.withValues(
+                                alpha: 0.14,
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            key: ValueKey(
+                              'timeline_clip_color_label_${clip.id}',
+                            ),
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            height: constraints.maxHeight >= 34 ? 4 : 3,
+                            child: IgnorePointer(
+                              child: ColoredBox(color: clip.colorLabel.color),
+                            ),
+                          ),
+                        ],
                         // Type strip: a lit top edge in the track colour.
                         Positioned(
                           left: 0,
@@ -5941,8 +5965,11 @@ class _TimelineClipBlock extends StatelessWidget {
     List<(IconData, String, Color)> badges,
   ) {
     final details = badges.map((badge) => badge.$2).join(', ');
+    final colorLabel = clip.colorLabel == ClipColorLabel.none
+        ? ''
+        : ', ${clip.colorLabel.displayName} label';
     final base =
-        '${clip.label}, ${clip.type.name} clip, '
+        '${clip.label}, ${clip.type.name} clip$colorLabel, '
         '${SubtitleEntry.formatDisplayTime(clip.startTime)}, '
         '${clip.duration.inMilliseconds} milliseconds';
     return details.isEmpty ? base : '$base, $details';

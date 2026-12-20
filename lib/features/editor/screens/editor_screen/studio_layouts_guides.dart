@@ -209,4 +209,50 @@ extension _EditorStudioLayoutsGuides on _EditorScreenState {
           recordHistory: false,
         );
   }
+
+  /// Sets a colour label on the selected clips (all of them, as one
+  /// undoable edit). Clips on locked tracks keep theirs.
+  Future<void> _openClipColorLabel() async {
+    final editorState = ref.read(editorProvider);
+    final clipIds = {
+      ...editorState.selectedClipIds,
+      ?editorState.selectedClipId,
+    };
+    if (clipIds.isEmpty) {
+      SnackBarHelper.showError(context, 'Select the clips to label first.');
+      return;
+    }
+    final label = await showModalBottomSheet<ClipColorLabel>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.3),
+      builder: (_) => ClipColorLabelSheet(
+        clipCount: clipIds.length,
+        current: ClipColorLabels.commonLabel(editorState.timeline, clipIds),
+      ),
+    );
+    if (!mounted || label == null) return;
+    final result = ClipColorLabels.apply(
+      ref.read(editorProvider).timeline,
+      clipIds: clipIds,
+      label: label,
+    );
+    if (result.changed == 0) {
+      if (result.locked > 0) {
+        SnackBarHelper.showError(
+          context,
+          'Unlock the track to change this label.',
+        );
+      }
+      return;
+    }
+    ref.read(editorProvider.notifier).setTimeline(result.timeline);
+    if (result.locked > 0) {
+      SnackBarHelper.showInfo(
+        context,
+        '${result.locked} on locked tracks left unchanged',
+      );
+    }
+  }
 }

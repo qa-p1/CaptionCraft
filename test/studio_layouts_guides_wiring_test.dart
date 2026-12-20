@@ -4,6 +4,7 @@ import 'package:caption_craft/features/editor/models/timeline_models.dart';
 import 'package:caption_craft/features/editor/providers/editor_provider.dart';
 import 'package:caption_craft/features/editor/screens/editor_screen.dart';
 import 'package:caption_craft/features/editor/services/layout_templates.dart';
+import 'package:caption_craft/features/editor/widgets/clip_color_label_sheet.dart';
 import 'package:caption_craft/features/editor/widgets/framing_guides_sheet.dart';
 import 'package:caption_craft/features/editor/widgets/layout_templates_sheet.dart';
 import 'package:caption_craft/shared/models/project_model.dart';
@@ -127,6 +128,13 @@ Future<void> _tapKey(WidgetTester tester, String key) async {
   await tester.pumpAndSettle();
 }
 
+/// Opens the Arrange tools unless they are already showing.
+Future<void> _openArrange(WidgetTester tester) async {
+  if (find.byKey(const ValueKey('dock_tool_color_label')).evaluate().isEmpty) {
+    await _tapKey(tester, 'dock_primary_arrange');
+  }
+}
+
 TimelineClip _clip(ProviderContainer container, String id) => container
     .read(editorProvider)
     .timeline
@@ -238,6 +246,44 @@ void main() {
     expect(timeline.workspaceSettings.showCenterCross, isTrue);
     expect(timeline.canvasSettings.showSafeAreas, isTrue);
     expect(container.read(editorProvider).canUndo, isFalse);
+    expect(tester.takeException(), isNull);
+    await _closeEditor(tester);
+  });
+
+  testWidgets('Label in the Arrange tools colours every selected clip as one '
+      'undo step, and pasting attributes leaves labels alone', (tester) async {
+    final container = await _pumpEditor(tester);
+    final editor = container.read(editorProvider.notifier);
+    editor.selectClipIds(['main', 'pip']);
+    await tester.pumpAndSettle();
+
+    await _tapKey(tester, 'dock_primary_arrange');
+    await _tapKey(tester, 'dock_tool_color_label');
+    expect(find.byType(ClipColorLabelSheet), findsOneWidget);
+    await _tapKey(tester, 'color_label_red');
+    expect(find.byType(ClipColorLabelSheet), findsNothing);
+    expect(_clip(container, 'main').colorLabel, ClipColorLabel.red);
+    expect(_clip(container, 'pip').colorLabel, ClipColorLabel.red);
+
+    editor.undo();
+    await tester.pumpAndSettle();
+    expect(_clip(container, 'main').colorLabel, ClipColorLabel.none);
+    expect(_clip(container, 'pip').colorLabel, ClipColorLabel.none);
+
+    // Label only the main clip, copy its attributes onto the other.
+    editor.selectClip('main');
+    await tester.pumpAndSettle();
+    await _openArrange(tester);
+    await _tapKey(tester, 'dock_tool_color_label');
+    await _tapKey(tester, 'color_label_teal');
+    expect(_clip(container, 'main').colorLabel, ClipColorLabel.teal);
+    await _openArrange(tester);
+    await _tapKey(tester, 'dock_tool_copy_attrs');
+    editor.selectClip('pip');
+    await tester.pumpAndSettle();
+    await _openArrange(tester);
+    await _tapKey(tester, 'dock_tool_paste_attrs');
+    expect(_clip(container, 'pip').colorLabel, ClipColorLabel.none);
     expect(tester.takeException(), isNull);
     await _closeEditor(tester);
   });

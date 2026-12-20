@@ -567,7 +567,8 @@ class TimelinePreviewCompositeService {
       ..remove('duckReleaseMs')
       ..remove('duckSidechainTrackIds')
       ..remove('notes')
-      ..remove('timelineColor');
+      ..remove('timelineColor')
+      ..remove('colorLabel');
     if (clip.type.isVisualMedia || clip.type == TimelineTrackType.effect) {
       payload.remove('linkedClipId');
     }

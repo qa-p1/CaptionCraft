@@ -1617,6 +1617,9 @@ class TimelineClip {
   /// How an overlay layer combines with the layers below it.
   final ClipBlendMode blendMode;
 
+  /// An organising colour label shown on the timeline only. Never rendered.
+  final ClipColorLabel colorLabel;
+
   TimelineClip({
     String? id,
     required this.trackId,
@@ -1666,6 +1669,7 @@ class TimelineClip {
     List<String>? duckSidechainTrackIds,
     this.smoothSlowMotion = false,
     this.blendMode = ClipBlendMode.normal,
+    this.colorLabel = ClipColorLabel.none,
   }) : id = id ?? const Uuid().v4(),
        sourceStartTime = sourceStartTime ?? Duration.zero,
        sourceDuration = sourceDuration ?? (endTime - startTime),
@@ -1778,6 +1782,7 @@ class TimelineClip {
     List<String>? duckSidechainTrackIds,
     bool? smoothSlowMotion,
     ClipBlendMode? blendMode,
+    ClipColorLabel? colorLabel,
   }) {
     return TimelineClip(
       id: id ?? this.id,
@@ -1838,6 +1843,7 @@ class TimelineClip {
           duckSidechainTrackIds ?? this.duckSidechainTrackIds,
       smoothSlowMotion: smoothSlowMotion ?? this.smoothSlowMotion,
       blendMode: blendMode ?? this.blendMode,
+      colorLabel: colorLabel ?? this.colorLabel,
     );
   }
 
@@ -1892,6 +1898,7 @@ class TimelineClip {
       // Written only when on, so existing projects serialize unchanged.
       if (smoothSlowMotion) 'smoothSlowMotion': true,
       if (blendMode != ClipBlendMode.normal) 'blendMode': blendMode.name,
+      if (colorLabel != ClipColorLabel.none) 'colorLabel': colorLabel.name,
     };
   }
 
@@ -2030,6 +2037,11 @@ class TimelineClip {
               .where((mode) => mode.name == json['blendMode'])
               .firstOrNull ??
           ClipBlendMode.normal,
+      colorLabel:
+          ClipColorLabel.values
+              .where((label) => label.name == json['colorLabel'])
+              .firstOrNull ??
+          ClipColorLabel.none,
     );
   }
 
@@ -4411,4 +4423,25 @@ enum ClipBlendMode {
 
   /// FFmpeg `blend` filter mode.
   final String ffmpegMode;
+}
+
+/// Colour labels for organising clips on the timeline (like Premiere and
+/// Resolve). Labels are never rendered.
+enum ClipColorLabel {
+  none('None', Color(0x00000000)),
+  red('Red', Color(0xFFFF5F6D)),
+  orange('Orange', Color(0xFFFF9A3D)),
+  yellow('Yellow', Color(0xFFFFD84A)),
+  green('Green', Color(0xFF4FDB7A)),
+  teal('Teal', Color(0xFF2FD6C6)),
+  blue('Blue', Color(0xFF4C8DFF)),
+  purple('Purple', Color(0xFFA77BFF)),
+  pink('Pink', Color(0xFFFF7AC8));
+
+  const ClipColorLabel(this.displayName, this.color);
+
+  final String displayName;
+
+  /// The label's colour; transparent for [none].
+  final Color color;
 }

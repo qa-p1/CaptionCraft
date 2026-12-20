@@ -447,6 +447,15 @@ extension _EditorDockTools on _EditorScreenState {
         onTap: editable ? _cycleSelectedClipColor : null,
       ),
       _ActionSpec(
+        key: const ValueKey('dock_tool_color_label'),
+        group: 'Attributes',
+        label: 'Label',
+        tooltip: 'Colour-label the selected clips',
+        icon: Icons.label_outline_rounded,
+        active: clip != null && clip.colorLabel != ClipColorLabel.none,
+        onTap: editable ? _openClipColorLabel : null,
+      ),
+      _ActionSpec(
         group: 'Precision',
         label: 'Frame −',
         tooltip: 'Nudge selection one frame left',

@@ -981,7 +981,10 @@ class TimelineExportService {
       'sourceModifiedUs': stat?.modified.microsecondsSinceEpoch,
       'sourceAudioStreams': input.audioStreamCount,
       'sourceAudioChannels': input.audioChannelsByStream,
-      'clip': input.clip.copyWith(audioMix: cleanMix).toJson(),
+      // A colour label is organisational; it must not re-render audio.
+      'clip': input.clip
+          .copyWith(audioMix: cleanMix, colorLabel: ClipColorLabel.none)
+          .toJson(),
       'trackGain': input.track.audioGain,
       'trackPan': input.track.audioPan,
       'trackMuted': input.track.isMuted,
