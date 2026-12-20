@@ -756,7 +756,16 @@ Future<Directory> _temporaryDirectory() async {
     'discover_manager_test_',
   );
   addTearDown(() async {
-    if (await directory.exists()) await directory.delete(recursive: true);
+    // A cancelled download can still be closing its file for a moment after
+    // the manager is disposed; retry instead of failing the test on cleanup.
+    for (var attempt = 0; attempt < 20; attempt++) {
+      try {
+        if (await directory.exists()) await directory.delete(recursive: true);
+        return;
+      } on FileSystemException {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+    }
   });
   return directory;
 }
