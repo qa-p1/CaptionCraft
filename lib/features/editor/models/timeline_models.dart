@@ -1595,6 +1595,10 @@ class TimelineClip {
   final int duckReleaseMs;
   final List<String> duckSidechainTrackIds;
 
+  /// Export synthesizes in-between frames by motion interpolation when this
+  /// clip plays slower than real time. Slower to render; off by default.
+  final bool smoothSlowMotion;
+
   TimelineClip({
     String? id,
     required this.trackId,
@@ -1642,6 +1646,7 @@ class TimelineClip {
     this.duckAttackMs = 120,
     this.duckReleaseMs = 180,
     List<String>? duckSidechainTrackIds,
+    this.smoothSlowMotion = false,
   }) : id = id ?? const Uuid().v4(),
        sourceStartTime = sourceStartTime ?? Duration.zero,
        sourceDuration = sourceDuration ?? (endTime - startTime),
@@ -1752,6 +1757,7 @@ class TimelineClip {
     int? duckAttackMs,
     int? duckReleaseMs,
     List<String>? duckSidechainTrackIds,
+    bool? smoothSlowMotion,
   }) {
     return TimelineClip(
       id: id ?? this.id,
@@ -1810,6 +1816,7 @@ class TimelineClip {
       duckReleaseMs: duckReleaseMs ?? this.duckReleaseMs,
       duckSidechainTrackIds:
           duckSidechainTrackIds ?? this.duckSidechainTrackIds,
+      smoothSlowMotion: smoothSlowMotion ?? this.smoothSlowMotion,
     );
   }
 
@@ -1861,6 +1868,8 @@ class TimelineClip {
       'duckAttackMs': duckAttackMs.clamp(0, 5000),
       'duckReleaseMs': duckReleaseMs.clamp(0, 10000),
       'duckSidechainTrackIds': duckSidechainTrackIds,
+      // Written only when on, so existing projects serialize unchanged.
+      if (smoothSlowMotion) 'smoothSlowMotion': true,
     };
   }
 
@@ -1993,6 +2002,7 @@ class TimelineClip {
                 .toSet()
                 .toList()
           : const [],
+      smoothSlowMotion: json['smoothSlowMotion'] as bool? ?? false,
     );
   }
 

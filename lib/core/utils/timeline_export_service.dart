@@ -1620,6 +1620,14 @@ class TimelineExportService {
                   clip.type == TimelineTrackType.gif))
             'reverse',
           'setpts=(PTS-STARTPTS)/${_number(playbackRate)}',
+          // Motion-compensated in-betweens instead of repeated frames.
+          if (!previewMode &&
+              clip.smoothSlowMotion &&
+              playbackRate < 0.999 &&
+              (clip.type == TimelineTrackType.video ||
+                  clip.type == TimelineTrackType.gif))
+            'minterpolate=fps=${canvasSize.framesPerSecond}:mi_mode=mci:'
+                'mc_mode=aobmc:me_mode=bidir:vsbmc=1',
           'trim=duration=${_seconds(clipDuration)}',
         ],
         // Effect automation is evaluated on output frames, including when

@@ -470,6 +470,28 @@ extension _EditorClipSheets on _EditorScreenState {
                     },
                   ),
                 ],
+                if (!clip.freezeFrame &&
+                    (clip.type == TimelineTrackType.video ||
+                        clip.type == TimelineTrackType.gif))
+                  SwitchListTile.adaptive(
+                    key: const ValueKey('clip_smooth_slow_motion'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Smooth slow motion (slower export)'),
+                    subtitle: Text(
+                      clip.playbackRate < 0.999
+                          ? 'Export creates in-between frames by motion '
+                                'interpolation instead of repeating frames'
+                          : 'Applies when the clip plays slower than 1x',
+                    ),
+                    value: clip.smoothSlowMotion,
+                    onChanged: (value) {
+                      _updateTimelineClip(
+                        clip,
+                        (current) => current.copyWith(smoothSlowMotion: value),
+                      );
+                      refreshClip();
+                    },
+                  ),
                 const SizedBox(height: 8),
                 Row(
                   children: [
