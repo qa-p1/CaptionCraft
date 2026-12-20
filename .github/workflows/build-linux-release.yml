@@ -91,6 +91,38 @@ jobs:
           '
           cp codec-libs/* build/linux/x64/release/bundle/lib/
 
+      # Flutter links each plugin with a RUNPATH pointing at this runner's
+      # build folders (for example serious_python's libpython3.so). On a
+      # user's machine those folders do not exist and the app could not
+      # start, so every bundled library looks next to itself instead.
+      - name: Make bundled libraries relocatable
+        run: |
+          sudo apt-get install --yes patchelf >/dev/null
+          bundle=build/linux/x64/release/bundle
+          for library in "$bundle"/lib/*.so "$bundle"/lib/*.so.*; do
+            [ -f "$library" ] && [ ! -L "$library" ] || continue
+            runpath="$(patchelf --print-rpath "$library" 2>/dev/null || true)"
+            case "$runpath" in
+              *"$GITHUB_WORKSPACE"*|/*)
+                echo "Relocating $(basename "$library") (was: $runpath)"
+                # shellcheck disable=SC2016 # $ORIGIN is for the loader.
+                patchelf --set-rpath '$ORIGIN' "$library"
+                ;;
+            esac
+          done
+          leftovers=""
+          for library in "$bundle/caption_craft" "$bundle"/lib/*.so "$bundle"/lib/*.so.*; do
+            [ -f "$library" ] && [ ! -L "$library" ] || continue
+            runpath="$(patchelf --print-rpath "$library" 2>/dev/null || true)"
+            case "$runpath" in
+              *"$GITHUB_WORKSPACE"*|/*) leftovers="$leftovers $library:$runpath" ;;
+            esac
+          done
+          if [ -n "$leftovers" ]; then
+            echo "Libraries still point at build-machine paths:$leftovers" >&2
+            exit 1
+          fi
+
       - name: Verify release bundle
         run: |
           bundle=build/linux/x64/release/bundle
@@ -110,6 +142,9 @@ jobs:
           # documented system packages (GTK, libsecret, libmpv). The runner
           # puts lib/ on LD_LIBRARY_PATH at startup, so check the same way.
           missing="$(LD_LIBRARY_PATH="$bundle/lib" ldd "$bundle/caption_craft" "$bundle"/lib/*.so | grep 'not found' || true)"
+          # The executable itself starts before it can set LD_LIBRARY_PATH,
+          # so its load-time libraries must resolve without it.
+          missing="$missing$(env -u LD_LIBRARY_PATH ldd "$bundle/caption_craft" | grep 'not found' || true)"
           if [ -n "$missing" ]; then
             echo "Unresolved libraries:" >&2
             echo "$missing" >&2
@@ -121,7 +156,15 @@ jobs:
 
       - name: Smoke-test Linux executable startup
         run: |
-          bundle="$(pwd)/build/linux/x64/release/bundle"
+          # Run a copy from elsewhere with the build folders hidden, the way
+          # a user runs the extracted download.
+          bundle="$RUNNER_TEMP/relocated/caption_craft_bundle"
+          mkdir -p "$RUNNER_TEMP/relocated"
+          cp -a build/linux/x64/release/bundle "$bundle"
+          mv linux/flutter/ephemeral "$RUNNER_TEMP/hidden-ephemeral"
+          if [ -d build/linux/x64/release/python ]; then
+            mv build/linux/x64/release/python "$RUNNER_TEMP/hidden-python"
+          fi
           HOME="$(mktemp -d)"
           export HOME
           xvfb-run -a -s "-screen 0 1360x860x24" bash -c '
