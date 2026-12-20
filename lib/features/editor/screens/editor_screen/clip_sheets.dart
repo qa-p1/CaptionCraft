@@ -158,6 +158,34 @@ extension _EditorClipSheets on _EditorScreenState {
                       .read(editorProvider.notifier)
                       .endTimelineGestureEdit(),
                 ),
+                if (clip.type.isVisualMedia &&
+                    _trackForClip(clip, ref.read(editorProvider))?.section ==
+                        TimelineTrackSection.overlay)
+                  Row(
+                    children: [
+                      Expanded(child: _sheetSectionTitle('Blend mode')),
+                      DropdownButton<ClipBlendMode>(
+                        key: const ValueKey('clip_sheet_blend_mode'),
+                        value: clip.blendMode,
+                        underline: const SizedBox.shrink(),
+                        items: [
+                          for (final mode in ClipBlendMode.values)
+                            DropdownMenuItem(
+                              value: mode,
+                              child: Text(mode.label),
+                            ),
+                        ],
+                        onChanged: (mode) {
+                          if (mode == null) return;
+                          _updateTimelineClip(
+                            clip,
+                            (current) => current.copyWith(blendMode: mode),
+                          );
+                          refreshClip();
+                        },
+                      ),
+                    ],
+                  ),
                 if (clip.type == TimelineTrackType.video ||
                     clip.type == TimelineTrackType.audio) ...[
                   const SizedBox(height: 10),

@@ -1741,11 +1741,25 @@ class TimelineExportService {
 
       final nextCanvas = 'canvas${canvasIndex + 1}';
       final position = _overlayPosition(clip, canvasSize: canvasSize);
-      filters.add(
-        '[$currentCanvasLabel][$visualLabel]'
-        "overlay=x='${position.$1}':y='${position.$2}':"
-        'eof_action=pass:shortest=0:format=auto[$nextCanvas]',
-      );
+      if (!isBase && clip.blendMode != ClipBlendMode.normal) {
+        _appendBlendedLayer(
+          filters: filters,
+          canvasLabel: currentCanvasLabel,
+          layerLabel: visualLabel,
+          outputLabel: nextCanvas,
+          position: position,
+          mode: clip.blendMode,
+          canvasSize: canvasSize,
+          durationSeconds: durationSeconds,
+          index: visualIndex,
+        );
+      } else {
+        filters.add(
+          '[$currentCanvasLabel][$visualLabel]'
+          "overlay=x='${position.$1}':y='${position.$2}':"
+          'eof_action=pass:shortest=0:format=auto[$nextCanvas]',
+        );
+      }
       canvasIndex++;
       currentCanvasLabel = nextCanvas;
 
@@ -1801,6 +1815,51 @@ class TimelineExportService {
     );
 
     return filters.join(';');
+  }
+
+  /// Composites [layerLabel] onto [canvasLabel] with a blend mode.
+  ///
+  /// The layer is first placed on a transparent full-canvas frame exactly as
+  /// `overlay` would place it. Canvas and layer are blended in planar RGB, and
+  /// the layer's own alpha (opacity, fades, transitions, its footprint) then
+  /// decides where and how strongly the blended picture replaces the canvas.
+  static void _appendBlendedLayer({
+    required List<String> filters,
+    required String canvasLabel,
+    required String layerLabel,
+    required String outputLabel,
+    required (String, String) position,
+    required ClipBlendMode mode,
+    required ExportCanvasSize canvasSize,
+    required String durationSeconds,
+    required int index,
+  }) {
+    final prefix = 'blend$index';
+    filters
+      ..add('[$canvasLabel]split=2[${prefix}Base][${prefix}Under]')
+      ..add(
+        'color=c=black@0:s=${canvasSize.width}x${canvasSize.height}:'
+        'r=${canvasSize.framesPerSecond}:d=$durationSeconds,format=rgba'
+        '[${prefix}Empty]',
+      )
+      ..add(
+        '[${prefix}Empty][$layerLabel]'
+        "overlay=x='${position.$1}':y='${position.$2}':"
+        'eof_action=pass:shortest=0:format=auto,format=rgba,'
+        'split=2[${prefix}Color][${prefix}Alpha]',
+      )
+      ..add('[${prefix}Under]format=gbrp[${prefix}UnderRgb]')
+      ..add('[${prefix}Color]format=gbrp[${prefix}ColorRgb]')
+      ..add(
+        '[${prefix}UnderRgb][${prefix}ColorRgb]'
+        'blend=all_mode=${mode.ffmpegMode},format=rgba[${prefix}Mixed]',
+      )
+      ..add('[${prefix}Alpha]alphaextract[${prefix}Mask]')
+      ..add('[${prefix}Mixed][${prefix}Mask]alphamerge[${prefix}Layer]')
+      ..add(
+        '[${prefix}Base][${prefix}Layer]'
+        'overlay=eof_action=pass:shortest=0:format=auto[$outputLabel]',
+      );
   }
 
   static bool _appendAudioMixFilters({

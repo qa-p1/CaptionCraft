@@ -1074,6 +1074,7 @@ extension _EditorClipTools on _EditorScreenState {
             duckSidechainTrackIds: copyAudio
                 ? source.duckSidechainTrackIds
                 : clip.duckSidechainTrackIds,
+            blendMode: copyVisualSettings ? source.blendMode : clip.blendMode,
           );
         }).toList(),
       );

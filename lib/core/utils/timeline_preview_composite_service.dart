@@ -342,6 +342,8 @@ class TimelinePreviewCompositeService {
       if (hasVisualEffects(track.effectStack)) return true;
       for (final clip in track.clips) {
         if (clip.chromaKeyEnabled ||
+            (clip.blendMode != ClipBlendMode.normal &&
+                track.section != TimelineTrackSection.baseVideo) ||
             hasVisualEffects(clip.effectStack) ||
             (clip.blur.isEnabled && clip.blur.mode == ClipBlurMode.region) ||
             needsExactColorPreview(clip.colorAdjustments)) {

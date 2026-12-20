@@ -52,6 +52,9 @@ class DesktopInspectorPanel extends StatefulWidget {
   final VoidCallback? onDelete;
   final VoidCallback? onSetNote;
 
+  /// Sets how an overlay layer combines with the layers below it.
+  final ValueChanged<ClipBlendMode>? onBlendModeChanged;
+
   const DesktopInspectorPanel({
     super.key,
     required this.clip,
@@ -84,6 +87,7 @@ class DesktopInspectorPanel extends StatefulWidget {
     this.onDuplicate,
     this.onDelete,
     this.onSetNote,
+    this.onBlendModeChanged,
   });
 
   @override
@@ -517,6 +521,11 @@ class _DesktopInspectorPanelState extends State<DesktopInspectorPanel> {
               )
               .toList(),
         ),
+        if (widget.track?.section == TimelineTrackSection.overlay &&
+            clip.type.isVisualMedia) ...[
+          const SizedBox(height: 8),
+          _blendModeRow(clip, enabled: enabled),
+        ],
         const SizedBox(height: 8),
         Row(
           children: [
@@ -1002,6 +1011,44 @@ class _DesktopInspectorPanelState extends State<DesktopInspectorPanel> {
     TimelineTrackType.gif => Icons.gif_box_outlined,
     TimelineTrackType.effect => Icons.auto_fix_high_rounded,
   };
+
+  Widget _blendModeRow(TimelineClip clip, {required bool enabled}) {
+    final onChanged = widget.onBlendModeChanged;
+    return Row(
+      children: [
+        const Expanded(
+          child: Text(
+            'Blend mode',
+            style: TextStyle(
+              color: kTextSecondary,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        DropdownButton<ClipBlendMode>(
+          key: const ValueKey('inspector_blend_mode'),
+          value: clip.blendMode,
+          isDense: true,
+          underline: const SizedBox.shrink(),
+          style: const TextStyle(
+            color: kTextPrimary,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+          ),
+          items: [
+            for (final mode in ClipBlendMode.values)
+              DropdownMenuItem(value: mode, child: Text(mode.label)),
+          ],
+          onChanged: enabled && onChanged != null
+              ? (mode) {
+                  if (mode != null && mode != clip.blendMode) onChanged(mode);
+                }
+              : null,
+        ),
+      ],
+    );
+  }
 
   String _fitLabel(ClipFitMode fit) => switch (fit) {
     ClipFitMode.cover => 'Fill',

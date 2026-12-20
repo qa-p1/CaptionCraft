@@ -220,6 +220,12 @@ extension _EditorLayout on _EditorScreenState {
       onSetNote: selectedClip == null
           ? null
           : () => unawaited(_setSelectedClipNote()),
+      onBlendModeChanged: selectedClip == null || !canEdit
+          ? null
+          : (mode) => _updateTimelineClip(
+              selectedClip,
+              (current) => current.copyWith(blendMode: mode),
+            ),
     );
   }
 

@@ -1599,6 +1599,9 @@ class TimelineClip {
   /// clip plays slower than real time. Slower to render; off by default.
   final bool smoothSlowMotion;
 
+  /// How an overlay layer combines with the layers below it.
+  final ClipBlendMode blendMode;
+
   TimelineClip({
     String? id,
     required this.trackId,
@@ -1647,6 +1650,7 @@ class TimelineClip {
     this.duckReleaseMs = 180,
     List<String>? duckSidechainTrackIds,
     this.smoothSlowMotion = false,
+    this.blendMode = ClipBlendMode.normal,
   }) : id = id ?? const Uuid().v4(),
        sourceStartTime = sourceStartTime ?? Duration.zero,
        sourceDuration = sourceDuration ?? (endTime - startTime),
@@ -1758,6 +1762,7 @@ class TimelineClip {
     int? duckReleaseMs,
     List<String>? duckSidechainTrackIds,
     bool? smoothSlowMotion,
+    ClipBlendMode? blendMode,
   }) {
     return TimelineClip(
       id: id ?? this.id,
@@ -1817,6 +1822,7 @@ class TimelineClip {
       duckSidechainTrackIds:
           duckSidechainTrackIds ?? this.duckSidechainTrackIds,
       smoothSlowMotion: smoothSlowMotion ?? this.smoothSlowMotion,
+      blendMode: blendMode ?? this.blendMode,
     );
   }
 
@@ -1870,6 +1876,7 @@ class TimelineClip {
       'duckSidechainTrackIds': duckSidechainTrackIds,
       // Written only when on, so existing projects serialize unchanged.
       if (smoothSlowMotion) 'smoothSlowMotion': true,
+      if (blendMode != ClipBlendMode.normal) 'blendMode': blendMode.name,
     };
   }
 
@@ -2003,6 +2010,11 @@ class TimelineClip {
                 .toList()
           : const [],
       smoothSlowMotion: json['smoothSlowMotion'] as bool? ?? false,
+      blendMode:
+          ClipBlendMode.values
+              .where((mode) => mode.name == json['blendMode'])
+              .firstOrNull ??
+          ClipBlendMode.normal,
     );
   }
 
@@ -4359,4 +4371,29 @@ int _colorToInt(Color color) {
   final g = (color.g * 255.0).round().clamp(0, 255);
   final b = (color.b * 255.0).round().clamp(0, 255);
   return (a << 24) | (r << 16) | (g << 8) | b;
+}
+
+/// Layer compositing modes for overlay clips, as in other editors.
+enum ClipBlendMode {
+  normal('Normal', 'normal'),
+  multiply('Multiply', 'multiply'),
+  screen('Screen', 'screen'),
+  overlay('Overlay', 'overlay'),
+  darken('Darken', 'darken'),
+  lighten('Lighten', 'lighten'),
+  colorDodge('Color dodge', 'dodge'),
+  colorBurn('Color burn', 'burn'),
+  hardLight('Hard light', 'hardlight'),
+  softLight('Soft light', 'softlight'),
+  difference('Difference', 'difference'),
+  exclusion('Exclusion', 'exclusion'),
+  add('Add', 'addition');
+
+  const ClipBlendMode(this.label, this.ffmpegMode);
+
+  /// Name shown in the inspector.
+  final String label;
+
+  /// FFmpeg `blend` filter mode.
+  final String ffmpegMode;
 }
