@@ -515,6 +515,8 @@ extension _EditorProjectCommands on _EditorScreenState {
                     .normalizedWorkAreaEnd !=
                 null,
         stillFramePosition: ref.read(playbackProvider).position,
+        timeline: ref.read(editorProvider).timeline,
+        projectName: widget.project.name,
         onExport: (settings) {
           Navigator.pop(context);
           unawaited(_openExportVideoScreen(settings));

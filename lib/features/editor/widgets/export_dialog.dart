@@ -1,13 +1,21 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/audio_export_encoders.dart';
+import '../../../core/utils/timeline_interchange_export.dart';
+import '../../../core/utils/youtube_chapters.dart';
 import '../models/export_settings.dart';
+import '../models/timeline_models.dart';
+import '../services/timeline_file_saver.dart';
 
 /// What the export produces.
-enum ExportOutputKind { video, audio, frame }
+enum ExportOutputKind { video, audio, frame, timelineFile }
+
+/// Text deliverables written from the timeline without rendering.
+enum TimelineFileChoice { fcpxml, edl, youtubeChapters }
 
 /// Professional delivery settings for the final timeline render.
 class ExportDialog extends StatefulWidget {
@@ -20,12 +28,21 @@ class ExportDialog extends StatefulWidget {
   /// The playhead. When given, the dialog offers saving that frame as a PNG.
   final Duration? stillFramePosition;
 
+  /// The edit. When given, the dialog offers FCPXML, EDL and YouTube
+  /// chapters, written straight from it.
+  final EditorTimeline? timeline;
+  final String projectName;
+  final TimelineFileSaver? timelineFileSaver;
+
   const ExportDialog({
     super.key,
     required this.onExport,
     this.hasWorkArea = false,
     this.audioEncoders,
     this.stillFramePosition,
+    this.timeline,
+    this.projectName = 'CaptionCraft',
+    this.timelineFileSaver,
   });
 
   @override
@@ -39,6 +56,17 @@ class _ExportDialogState extends State<ExportDialog> {
   bool _customizing = false;
   ExportOutputKind _kind = ExportOutputKind.video;
   List<ExportFormat>? _audioFormats;
+  TimelineFileChoice _fileChoice = TimelineFileChoice.fcpxml;
+  String? _fileStatus;
+  bool _fileStatusIsError = false;
+  bool _savingFile = false;
+  YouTubeChapterResult? _chapters;
+
+  YouTubeChapterResult get _chapterResult =>
+      _chapters ??= YouTubeChapters.build(
+        widget.timeline?.markers ?? const [],
+        timelineDuration: widget.timeline?.duration ?? Duration.zero,
+      );
 
   bool get _supportsGallery => Platform.isAndroid || Platform.isIOS;
 
@@ -89,6 +117,8 @@ class _ExportDialogState extends State<ExportDialog> {
             quality: ExportQuality.high,
             range: range,
           );
+        case ExportOutputKind.timelineFile:
+          _settings = _videoSettings;
         case ExportOutputKind.frame:
           _settings = _videoSettings.copyWith(
             format: ExportFormat.framePng,
@@ -102,6 +132,10 @@ class _ExportDialogState extends State<ExportDialog> {
 
   bool get _canExport => switch (_kind) {
     ExportOutputKind.video || ExportOutputKind.frame => true,
+    ExportOutputKind.timelineFile =>
+      !_savingFile &&
+          (_fileChoice != TimelineFileChoice.youtubeChapters ||
+              _chapterResult.text.isNotEmpty),
     ExportOutputKind.audio =>
       _audioFormats?.contains(_settings.format) ?? false,
   };
@@ -128,7 +162,8 @@ class _ExportDialogState extends State<ExportDialog> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (widget.hasWorkArea &&
-                        _kind != ExportOutputKind.frame) ...[
+                        _kind != ExportOutputKind.frame &&
+                        _kind != ExportOutputKind.timelineFile) ...[
                       _sectionLabel('RANGE'),
                       const SizedBox(height: 8),
                       _choiceWrap<ExportRange>(
@@ -150,6 +185,8 @@ class _ExportDialogState extends State<ExportDialog> {
                       _buildAudioOptions()
                     else if (_kind == ExportOutputKind.frame)
                       _buildFrameOptions()
+                    else if (_kind == ExportOutputKind.timelineFile)
+                      _buildTimelineFileOptions()
                     else
                       ..._buildVideoOptions(gif),
                   ],
@@ -169,8 +206,10 @@ class _ExportDialogState extends State<ExportDialog> {
       runSpacing: 8,
       children: [
         for (final kind in ExportOutputKind.values)
-          if (kind != ExportOutputKind.frame ||
-              widget.stillFramePosition != null)
+          if ((kind != ExportOutputKind.frame ||
+                  widget.stillFramePosition != null) &&
+              (kind != ExportOutputKind.timelineFile ||
+                  widget.timeline != null))
             ChoiceChip(
               key: ValueKey('export_kind_${kind.name}'),
               avatar: Icon(
@@ -178,6 +217,7 @@ class _ExportDialogState extends State<ExportDialog> {
                   ExportOutputKind.video => Icons.movie_creation_outlined,
                   ExportOutputKind.audio => Icons.graphic_eq_rounded,
                   ExportOutputKind.frame => Icons.image_outlined,
+                  ExportOutputKind.timelineFile => Icons.account_tree_outlined,
                 },
                 size: 16,
                 color: kind == _kind ? kAccent : kTextSecondary,
@@ -186,6 +226,7 @@ class _ExportDialogState extends State<ExportDialog> {
                 ExportOutputKind.video => 'Video',
                 ExportOutputKind.audio => 'Audio only',
                 ExportOutputKind.frame => 'Frame (PNG)',
+                ExportOutputKind.timelineFile => 'Timeline file',
               }),
               selected: kind == _kind,
               showCheckmark: false,
@@ -293,6 +334,205 @@ class _ExportDialogState extends State<ExportDialog> {
         ),
       ],
     );
+  }
+
+  Widget _buildTimelineFileOptions() {
+    final chapters = _chapterResult;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _sectionLabel('FILE'),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final choice in TimelineFileChoice.values)
+              KeyedSubtree(
+                key: ValueKey('export_file_${choice.name}'),
+                child: _choiceWrap<TimelineFileChoice>(
+                  values: [choice],
+                  selected: _fileChoice,
+                  label: (value) => switch (value) {
+                    TimelineFileChoice.fcpxml => 'Final Cut / Resolve XML',
+                    TimelineFileChoice.edl => 'EDL',
+                    TimelineFileChoice.youtubeChapters => 'YouTube chapters',
+                  },
+                  onSelected: (value) => setState(() {
+                    _fileChoice = value;
+                    _fileStatus = null;
+                  }),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(switch (_fileChoice) {
+          TimelineFileChoice.fcpxml =>
+            'FCPXML 1.10 for Final Cut Pro and DaVinci Resolve: every clip on '
+                'its track at frame-accurate positions, linked to your '
+                'original media, with markers and chapters. Effects, titles, '
+                'captions and speed changes stay in CaptionCraft.',
+          TimelineFileChoice.edl =>
+            'CMX3600 edit list of the base layer and up to four audio '
+                'tracks, for conforming in Resolve, Premiere or Avid.',
+          TimelineFileChoice.youtubeChapters =>
+            'Paste these into the YouTube description to split the video '
+                'into chapters.',
+        }, style: const TextStyle(color: kTextSecondary, fontSize: 12.5)),
+        if (_fileChoice == TimelineFileChoice.youtubeChapters) ...[
+          const SizedBox(height: 14),
+          if (chapters.text.isNotEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+              decoration: BoxDecoration(
+                color: kSurfaceElevated,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: kBorder),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: SelectableText(
+                      chapters.text.trimRight(),
+                      style: const TextStyle(
+                        fontFamily: 'Space Mono',
+                        color: kTextPrimary,
+                        fontSize: 12.5,
+                        height: 1.5,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('export_copy_chapters'),
+                    tooltip: 'Copy chapters',
+                    icon: const Icon(Icons.copy_rounded, size: 18),
+                    onPressed: () async {
+                      await Clipboard.setData(
+                        ClipboardData(text: chapters.text),
+                      );
+                      if (!mounted) return;
+                      setState(() {
+                        _fileStatus = 'Chapters copied.';
+                        _fileStatusIsError = false;
+                      });
+                    },
+                  ),
+                ],
+              ),
+            ),
+          for (final problem in chapters.problems)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.info_outline_rounded,
+                    color: kWarning,
+                    size: 16,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      problem,
+                      style: const TextStyle(
+                        color: kTextPrimary,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+        if (_fileStatus != null) ...[
+          const SizedBox(height: 12),
+          Text(
+            _fileStatus!,
+            key: const ValueKey('export_file_status'),
+            style: TextStyle(
+              color: _fileStatusIsError ? kError : kSuccess,
+              fontSize: 12.5,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _saveTimelineFile() async {
+    final timeline = widget.timeline;
+    if (timeline == null || _savingFile) return;
+    setState(() {
+      _savingFile = true;
+      _fileStatus = null;
+    });
+    try {
+      final name = widget.projectName
+          .replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1F]+'), ' ')
+          .trim();
+      final baseName = name.isEmpty ? 'CaptionCraft' : name;
+      final (fileName, extension, contents) = switch (_fileChoice) {
+        TimelineFileChoice.fcpxml => (
+          baseName,
+          'fcpxml',
+          TimelineInterchangeExport.buildFcpxml(
+            timeline,
+            projectName: baseName,
+            format: TimelineInterchangeExport.formatFor(timeline),
+          ),
+        ),
+        TimelineFileChoice.edl => (
+          baseName,
+          'edl',
+          TimelineInterchangeExport.buildEdl(
+            timeline,
+            title: baseName,
+            framesPerSecond: TimelineInterchangeExport.formatFor(
+              timeline,
+            ).framesPerSecond,
+          ),
+        ),
+        TimelineFileChoice.youtubeChapters => (
+          '$baseName chapters',
+          'txt',
+          _chapterResult.text,
+        ),
+      };
+      if (extension == 'fcpxml') {
+        final problem = checkXmlWellFormed(contents);
+        if (problem != null) {
+          throw StateError('The XML could not be built ($problem).');
+        }
+      }
+      final saver = widget.timelineFileSaver ?? saveTimelineTextFile;
+      final savedTo = await saver(
+        fileName: fileName,
+        extension: extension,
+        contents: contents,
+      );
+      if (!mounted) return;
+      setState(() {
+        _fileStatus = savedTo == null ? null : 'Saved to $savedTo';
+        _fileStatusIsError = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _fileStatus =
+            'Could not save: ${switch (error) {
+              StateError(:final message) => message,
+              FormatException(:final message) => message,
+              _ => '$error'.replaceFirst('Exception: ', ''),
+            }}';
+        _fileStatusIsError = true;
+      });
+    } finally {
+      if (mounted) setState(() => _savingFile = false);
+    }
   }
 
   Widget _buildFrameOptions() {
@@ -634,6 +874,8 @@ class _ExportDialogState extends State<ExportDialog> {
               key: const ValueKey('export_start'),
               onPressed: _isExporting || !_canExport
                   ? null
+                  : _kind == ExportOutputKind.timelineFile
+                  ? _saveTimelineFile
                   : () {
                       setState(() => _isExporting = true);
                       widget.onExport(_settings);
@@ -648,7 +890,9 @@ class _ExportDialogState extends State<ExportDialog> {
                       ),
                     )
                   : Icon(
-                      _settings.isStillFrame
+                      _kind == ExportOutputKind.timelineFile
+                          ? Icons.save_alt_rounded
+                          : _settings.isStillFrame
                           ? Icons.image_outlined
                           : _settings.isAudioOnly
                           ? Icons.graphic_eq_rounded
@@ -660,6 +904,8 @@ class _ExportDialogState extends State<ExportDialog> {
               label: Text(
                 _isExporting
                     ? 'Starting…'
+                    : _kind == ExportOutputKind.timelineFile
+                    ? (_savingFile ? 'Saving…' : 'Save file')
                     : _settings.isStillFrame
                     ? 'Save frame'
                     : _settings.isAudioOnly
