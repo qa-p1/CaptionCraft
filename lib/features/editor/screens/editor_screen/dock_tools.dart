@@ -989,6 +989,14 @@ extension _EditorDockTools on _EditorScreenState {
         onTap: _openSubtitleToolsSheet,
       ),
       _ActionSpec(
+        key: const ValueKey('dock_tool_transcript'),
+        group: 'Captions',
+        label: 'Transcript',
+        tooltip: 'Edit the video by deleting words from its transcript',
+        icon: Icons.notes_rounded,
+        onTap: _openTranscriptEditor,
+      ),
+      _ActionSpec(
         key: const ValueKey('dock_tool_translate_captions'),
         group: 'Captions',
         label: 'Translate',

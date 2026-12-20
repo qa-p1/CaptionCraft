@@ -233,39 +233,86 @@ final class TimelineRangeRemoval {
         .prunedRelationships();
 
     final originals = {for (final entry in entries) entry.id: entry};
-    final nextEntries = nextTimeline.subtitleEntries.map((cue) {
+    // Cues that lose words get their text rebuilt from the words they keep,
+    // so a split cue does not show the whole old sentence twice. A piece
+    // left with no words at all (a cue's silent tail) is dropped.
+    final retexted = <String, String>{};
+    final emptied = <String>{};
+    final nextEntries = <SubtitleEntry>[];
+    for (final cue in nextTimeline.subtitleEntries) {
       final original = originals[sourceByPiece[cue.id] ?? cue.id];
-      if (original == null) return cue;
-      final words = original.words
-          ?.where((word) => !_fullyInside(word.startTime, word.endTime, ranges))
-          .map((word) {
-            final start = map(word.startTime);
-            final end = map(word.endTime);
-            return WordTiming(
-              word: word.word,
-              startTime: start < cue.startTime ? cue.startTime : start,
-              endTime: end > cue.endTime ? cue.endTime : end,
-            );
-          })
-          .where(
-            (word) =>
-                word.endTime > word.startTime &&
-                word.startTime < cue.endTime &&
-                word.endTime > cue.startTime,
-          )
-          .toList();
-      return cue.copyWith(
-        confidenceScore: original.confidenceScore,
-        words: words,
+      if (original == null) {
+        nextEntries.add(cue);
+        continue;
+      }
+      final originalWords = original.words;
+      if (originalWords == null) {
+        nextEntries.add(
+          cue.copyWith(confidenceScore: original.confidenceScore),
+        );
+        continue;
+      }
+      final keptIndexes = <int>[];
+      final words = <WordTiming>[];
+      for (var index = 0; index < originalWords.length; index++) {
+        final word = originalWords[index];
+        if (_fullyInside(word.startTime, word.endTime, ranges)) continue;
+        final start = map(word.startTime);
+        final end = map(word.endTime);
+        final mapped = WordTiming(
+          word: word.word,
+          startTime: start < cue.startTime ? cue.startTime : start,
+          endTime: end > cue.endTime ? cue.endTime : end,
+        );
+        if (mapped.endTime > mapped.startTime &&
+            mapped.startTime < cue.endTime &&
+            mapped.endTime > cue.startTime) {
+          keptIndexes.add(index);
+          words.add(mapped);
+        }
+      }
+      var text = cue.text;
+      if (keptIndexes.length < originalWords.length) {
+        if (keptIndexes.isEmpty) {
+          emptied.add(cue.id);
+          continue;
+        }
+        text = _keptText(original.text, originalWords, keptIndexes);
+        if (text != cue.text) retexted[cue.id] = text;
+      }
+      nextEntries.add(
+        cue.copyWith(
+          text: text,
+          confidenceScore: original.confidenceScore,
+          words: words,
+        ),
       );
-    }).toList();
+    }
+    final finalTimeline = retexted.isEmpty && emptied.isEmpty
+        ? nextTimeline
+        : nextTimeline
+              .copyWith(
+                tracks: nextTimeline.tracks.map((track) {
+                  if (track.type != TimelineTrackType.subtitle) return track;
+                  return track.copyWith(
+                    clips: [
+                      for (final clip in track.clips)
+                        if (!emptied.contains(clip.id))
+                          retexted.containsKey(clip.id)
+                              ? clip.copyWith(text: retexted[clip.id])
+                              : clip,
+                    ],
+                  );
+                }).toList(),
+              )
+              .prunedRelationships();
 
     final removed = ranges.fold<Duration>(
       Duration.zero,
       (total, span) => total + span.duration,
     );
     return TimelineRangeRemovalResult._(
-      timeline: nextTimeline,
+      timeline: finalTimeline,
       entries: nextEntries,
       removed: removed,
     );
@@ -310,6 +357,23 @@ final class TimelineRangeRemoval {
       shift += span.duration;
     }
     return time - shift;
+  }
+
+  /// The caption text for the words at [kept] (indexes into [words]). Uses
+  /// the cue's own wording, punctuation and casing when its text lines up
+  /// word for word; otherwise joins the timed words.
+  static String _keptText(String text, List<WordTiming> words, List<int> kept) {
+    final tokens = text
+        .split(RegExp(r'\s+'))
+        .where((token) => token.isNotEmpty)
+        .toList();
+    final source = tokens.length == words.length
+        ? tokens
+        : words.map((word) => word.word.trim()).toList();
+    return kept
+        .map((index) => source[index])
+        .where((token) => token.isNotEmpty)
+        .join(' ');
   }
 
   static bool _inside(Duration time, List<TimelineSpan> ranges) =>
