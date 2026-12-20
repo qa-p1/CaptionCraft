@@ -34,6 +34,7 @@ extension _EditorLayout on _EditorScreenState {
           unawaited(_openEffectStackSheet(clip, domain: domain));
         },
         onOpenCaptions: _openCaptionsWorkflow,
+        onOpenStudio: _openStudioTools,
       ),
       viewer: _buildVideoPreview(desktopMode: true),
       inspectorPanel: _buildDesktopInspector(selectedClip),

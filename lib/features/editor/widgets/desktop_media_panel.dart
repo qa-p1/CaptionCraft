@@ -27,6 +27,7 @@ class DesktopMediaPanel extends StatefulWidget {
   final VoidCallback? onDiscover;
   final VoidCallback? onOpenEffects;
   final VoidCallback? onOpenCaptions;
+  final VoidCallback? onOpenStudio;
 
   const DesktopMediaPanel({
     super.key,
@@ -44,6 +45,7 @@ class DesktopMediaPanel extends StatefulWidget {
     this.onDiscover,
     this.onOpenEffects,
     this.onOpenCaptions,
+    this.onOpenStudio,
   });
 
   @override
@@ -607,6 +609,14 @@ class _DesktopMediaPanelState extends State<DesktopMediaPanel> {
               : '${selected.label} · $effectCount visual effect${effectCount == 1 ? '' : 's'}',
         ),
         const SizedBox(height: 8),
+        if (widget.onOpenStudio != null)
+          _libraryAction(
+            key: const ValueKey('desktop_open_studio_tools'),
+            icon: Icons.auto_awesome_motion_rounded,
+            title: 'Studio tools',
+            subtitle: 'Transcript, beats, scenes, layouts, sync',
+            onTap: widget.onOpenStudio,
+          ),
         _libraryAction(
           icon: Icons.layers_rounded,
           title: 'Effect stack',
@@ -753,6 +763,7 @@ class _DesktopMediaPanelState extends State<DesktopMediaPanel> {
   }
 
   Widget _libraryAction({
+    Key? key,
     required IconData icon,
     required String title,
     required String subtitle,
@@ -760,6 +771,7 @@ class _DesktopMediaPanelState extends State<DesktopMediaPanel> {
   }) {
     final enabled = onTap != null;
     return Padding(
+      key: key,
       padding: const EdgeInsets.only(bottom: 6),
       child: ListTile(
         dense: true,

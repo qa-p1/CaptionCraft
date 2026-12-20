@@ -158,6 +158,14 @@ extension _EditorDock on _EditorScreenState {
       icon: Icons.closed_caption_outlined,
       onTap: _openCaptionsWorkflow,
     );
+    final studio = _ActionSpec(
+      key: const ValueKey('dock_primary_studio_tools'),
+      group: 'Studio',
+      label: 'Studio',
+      tooltip: 'Pro tools: transcript, beats, scenes, layouts, sync',
+      icon: Icons.auto_awesome_motion_rounded,
+      onTap: _openStudioTools,
+    );
     final timeline = _category('Timeline', Icons.view_timeline_rounded);
     if (clip == null) {
       return [
@@ -169,6 +177,7 @@ extension _EditorDock on _EditorScreenState {
           icon: Icons.add_photo_alternate_outlined,
           onTap: _openMediaAddSheet,
         ),
+        studio,
         _ActionSpec(
           key: const ValueKey('dock_primary_add_audio'),
           group: 'Audio',
@@ -234,6 +243,7 @@ extension _EditorDock on _EditorScreenState {
         pick(clipActions, 'Split', 'split'),
         _category('Arrange', Icons.layers_outlined),
         pick(clipActions, 'Delete', 'delete'),
+        studio,
         timeline,
       ];
     }
@@ -256,6 +266,7 @@ extension _EditorDock on _EditorScreenState {
       if (state.timeline.clipHasAudio(clip)) captions,
       _category('Arrange', Icons.layers_outlined),
       pick(clipActions, 'Delete', 'delete'),
+      studio,
       timeline,
     ];
   }

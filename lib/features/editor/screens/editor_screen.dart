@@ -92,6 +92,7 @@ import '../services/transcript_editing.dart';
 import '../widgets/transcript_editor_sheet.dart';
 import '../../../core/utils/audio_sync_service.dart';
 import '../services/timeline_audio_sync.dart';
+import '../widgets/studio_tools_sheet.dart';
 import '../widgets/sync_by_audio_sheet.dart';
 import '../../../core/utils/beat_detection_service.dart';
 import '../../../core/utils/scene_detection_service.dart';
@@ -143,6 +144,7 @@ part 'editor_screen/giphy_picker_sheet.dart';
 part 'editor_screen/studio_transcript_sync.dart';
 part 'editor_screen/studio_beats_scenes.dart';
 part 'editor_screen/studio_layouts_guides.dart';
+part 'editor_screen/studio_hub.dart';
 
 /// Main editor screen with 3-panel layout:
 /// Video Preview (top-left), Style Panel (top-right), Timeline (bottom).
