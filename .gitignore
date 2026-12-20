@@ -153,3 +153,4 @@ migrate_working_dir/
 # These files are deployment inputs only and must never enter the Flutter bundle.
 /tool/asset_pack_staging/
 /tool/asset_pack_dist/
+test-results.json

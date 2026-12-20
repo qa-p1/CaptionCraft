@@ -61,8 +61,33 @@ jobs:
         run: python -m unittest tools/test_media_runtime.py
 
       - name: Test
+        id: tests
         if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
-        run: flutter test
+        run: flutter test --file-reporter json:test-results.json
+
+      - name: Annotate failed tests
+        if: ${{ failure() && steps.tests.outcome == 'failure' }}
+        run: |
+          python3 - <<'PY'
+          import json
+          names, errors = {}, {}
+          with open('test-results.json') as f:
+              for line in f:
+                  try:
+                      event = json.loads(line)
+                  except ValueError:
+                      continue
+                  kind = event.get('type')
+                  if kind == 'testStart':
+                      test = event['test']
+                      names[test['id']] = test.get('name', '?')
+                  elif kind == 'error':
+                      errors.setdefault(event['testID'], event.get('error', ''))
+          for test_id, error in errors.items():
+              first = ' '.join(str(error).split())[:600]
+              name = names.get(test_id, str(test_id)).replace('::', ':')
+              print(f'::error title=Failed test::{name} -- {first}')
+          PY
 
       - name: Upload golden failures
         if: ${{ failure() }}
