@@ -100,6 +100,8 @@ import '../widgets/beat_detection_sheet.dart';
 import '../widgets/scene_split_sheet.dart';
 import '../services/layout_templates.dart';
 import '../widgets/layout_templates_sheet.dart';
+import '../widgets/framing_guides_overlay.dart';
+import '../widgets/framing_guides_sheet.dart';
 import '../widgets/keyframe_graph_editor.dart';
 import '../widgets/advanced_color_controls.dart';
 import '../widgets/video_scopes_panel.dart';

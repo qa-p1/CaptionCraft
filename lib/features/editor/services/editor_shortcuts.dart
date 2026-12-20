@@ -32,6 +32,7 @@ enum EditorShortcutCommand {
   splitAtPlayhead,
   addMarker,
   toggleFullscreen,
+  toggleFramingGuides,
   dismiss,
   showShortcutHelp,
 }
@@ -128,6 +129,9 @@ EditorShortcutCommand? resolveEditorShortcut({
   }
   if (key == LogicalKeyboardKey.keyF) {
     return EditorShortcutCommand.toggleFullscreen;
+  }
+  if (key == LogicalKeyboardKey.keyG) {
+    return EditorShortcutCommand.toggleFramingGuides;
   }
   if (key == LogicalKeyboardKey.escape) return EditorShortcutCommand.dismiss;
   if (shift && key == LogicalKeyboardKey.slash) {

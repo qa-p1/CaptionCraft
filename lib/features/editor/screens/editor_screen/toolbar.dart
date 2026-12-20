@@ -24,6 +24,7 @@ extension _EditorToolbar on _EditorScreenState {
       ('Delete', 'Delete selected clip'),
       ('M', 'Add chapter marker'),
       ('N', 'Toggle timeline snapping'),
+      ('G', 'Show or hide framing guides'),
       ('F / Esc', 'Toggle fullscreen / dismiss'),
       ('Shift+/', 'Show this shortcut guide'),
     ];

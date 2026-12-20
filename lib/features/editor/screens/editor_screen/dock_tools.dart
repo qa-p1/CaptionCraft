@@ -1273,6 +1273,15 @@ extension _EditorDockTools on _EditorScreenState {
         onTap: _generateProjectProxies,
       ),
       _ActionSpec(
+        key: const ValueKey('dock_tool_framing_guides'),
+        group: 'Workspace',
+        label: 'Guides',
+        tooltip: 'Rule of thirds, centre, safe areas and social safe zone (G)',
+        icon: Icons.grid_on_rounded,
+        active: FramingGuides.of(timeline).any,
+        onTap: _openFramingGuides,
+      ),
+      _ActionSpec(
         group: 'Workspace',
         label: 'Timecode',
         tooltip: 'Toggle frame-aware ruler labels',

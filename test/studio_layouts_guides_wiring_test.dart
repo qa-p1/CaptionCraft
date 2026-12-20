@@ -4,6 +4,7 @@ import 'package:caption_craft/features/editor/models/timeline_models.dart';
 import 'package:caption_craft/features/editor/providers/editor_provider.dart';
 import 'package:caption_craft/features/editor/screens/editor_screen.dart';
 import 'package:caption_craft/features/editor/services/layout_templates.dart';
+import 'package:caption_craft/features/editor/widgets/framing_guides_sheet.dart';
 import 'package:caption_craft/features/editor/widgets/layout_templates_sheet.dart';
 import 'package:caption_craft/shared/models/project_model.dart';
 import 'package:flutter/material.dart';
@@ -185,6 +186,58 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byType(LayoutTemplatesSheet), findsNothing);
     expect(find.textContaining('Select 2 to 4'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await _closeEditor(tester);
+  });
+
+  testWidgets('Guides in the Workspace tools turn on the centre cross live, '
+      'and G hides and restores the guides without an undo step', (
+    tester,
+  ) async {
+    final container = await _pumpEditor(tester);
+    // New projects start with title/action safe on. (The overlay itself
+    // is covered in framing_guides_test.dart; this preview has no media.)
+    expect(
+      container.read(editorProvider).timeline.canvasSettings.showSafeAreas,
+      isTrue,
+    );
+
+    await _tapKey(tester, 'dock_primary_timeline');
+    await _tapKey(tester, 'dock_primary_workspace');
+    await _tapKey(tester, 'dock_tool_framing_guides');
+    expect(find.byType(FramingGuidesSheet), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('guide_center')),
+        matching: find.byType(Switch),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final workspace = container.read(editorProvider).timeline.workspaceSettings;
+    expect(workspace.showCenterCross, isTrue);
+    expect(container.read(editorProvider).canUndo, isFalse);
+    Navigator.of(tester.element(find.byType(FramingGuidesSheet))).pop();
+    await tester.pumpAndSettle();
+
+    // Phones only autofocus the shortcut region on desktop; focus it.
+    final scaffold = find.descendant(
+      of: find.byKey(const ValueKey('editor_keyboard_shortcut_focus')),
+      matching: find.byType(Scaffold),
+    );
+    Focus.of(tester.element(scaffold)).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
+    await tester.pumpAndSettle();
+    var timeline = container.read(editorProvider).timeline;
+    expect(timeline.workspaceSettings.showCenterCross, isFalse);
+    expect(timeline.canvasSettings.showSafeAreas, isFalse);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
+    await tester.pumpAndSettle();
+    timeline = container.read(editorProvider).timeline;
+    expect(timeline.workspaceSettings.showCenterCross, isTrue);
+    expect(timeline.canvasSettings.showSafeAreas, isTrue);
+    expect(container.read(editorProvider).canUndo, isFalse);
     expect(tester.takeException(), isNull);
     await _closeEditor(tester);
   });

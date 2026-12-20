@@ -1,5 +1,8 @@
 part of '../editor_screen.dart';
 
+/// The guides that G hid, per editor, so the next G brings them back.
+final _hiddenFramingGuides = Expando<FramingGuides>('hiddenFramingGuides');
+
 /// Studio tools: split-screen and picture-in-picture layouts, framing guides
 /// over the preview, and colour labels for clips.
 extension _EditorStudioLayoutsGuides on _EditorScreenState {
@@ -146,5 +149,64 @@ extension _EditorStudioLayoutsGuides on _EditorScreenState {
       return null;
     }
     return width > 0 && height > 0 ? width / height : null;
+  }
+
+  /// Opens the guides picker: rule of thirds, centre cross, title/action
+  /// safe and the social safe zone. Changes show live in the preview.
+  Future<void> _openFramingGuides() async {
+    final timeline = ref.read(editorProvider).timeline;
+    final canvasAspect = await _layoutCanvasAspect(timeline);
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.2),
+      builder: (_) => FramingGuidesSheet(
+        initial: FramingGuides.of(ref.read(editorProvider).timeline),
+        canvasAspect: canvasAspect,
+        onChanged: (guides) {
+          _hiddenFramingGuides[this] = null;
+          _setFramingGuides(guides);
+        },
+      ),
+    );
+  }
+
+  /// Hides every guide, or brings back the ones it hid (thirds and safe
+  /// areas the first time).
+  void _toggleFramingGuides() {
+    final current = FramingGuides.of(ref.read(editorProvider).timeline);
+    if (current.any) {
+      _hiddenFramingGuides[this] = current;
+      _setFramingGuides(const FramingGuides());
+      return;
+    }
+    final restored =
+        _hiddenFramingGuides[this] ??
+        const FramingGuides(grid: true, gridDivisions: 3, safeAreas: true);
+    _hiddenFramingGuides[this] = null;
+    _setFramingGuides(restored);
+  }
+
+  /// Guides are a view setting: they do not take an undo step.
+  void _setFramingGuides(FramingGuides guides) {
+    final timeline = ref.read(editorProvider).timeline;
+    ref
+        .read(editorProvider.notifier)
+        .setTimeline(
+          timeline.copyWith(
+            canvasSettings: timeline.canvasSettings.copyWith(
+              showGrid: guides.grid,
+              gridDivisions: guides.gridDivisions,
+              showSafeAreas: guides.safeAreas,
+            ),
+            workspaceSettings: timeline.workspaceSettings.copyWith(
+              showCenterCross: guides.centerCross,
+              showSocialSafeZone: guides.socialSafeZone,
+            ),
+          ),
+          recordHistory: false,
+        );
   }
 }

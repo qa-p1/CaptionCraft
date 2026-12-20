@@ -500,6 +500,11 @@ class TimelineWorkspaceSettings {
   final PreviewMediaQuality previewMediaQuality;
   final TimelineTrimMode trimMode;
 
+  /// Preview-only framing guides (never rendered). Written to JSON only
+  /// when on, so existing projects serialise unchanged.
+  final bool showCenterCross;
+  final bool showSocialSafeZone;
+
   const TimelineWorkspaceSettings({
     this.frameRate = 30,
     this.loopPlayback = false,
@@ -514,6 +519,8 @@ class TimelineWorkspaceSettings {
     this.snapping = const TimelineSnapSettings(),
     this.previewMediaQuality = PreviewMediaQuality.auto,
     this.trimMode = TimelineTrimMode.standard,
+    this.showCenterCross = false,
+    this.showSocialSafeZone = false,
   });
 
   TimelineWorkspaceSettings copyWith({
@@ -532,6 +539,8 @@ class TimelineWorkspaceSettings {
     TimelineTrimMode? trimMode,
     bool clearWorkAreaStart = false,
     bool clearWorkAreaEnd = false,
+    bool? showCenterCross,
+    bool? showSocialSafeZone,
   }) {
     return TimelineWorkspaceSettings(
       frameRate: (frameRate ?? this.frameRate).clamp(1, 120),
@@ -549,6 +558,8 @@ class TimelineWorkspaceSettings {
       snapping: snapping ?? this.snapping,
       previewMediaQuality: previewMediaQuality ?? this.previewMediaQuality,
       trimMode: trimMode ?? this.trimMode,
+      showCenterCross: showCenterCross ?? this.showCenterCross,
+      showSocialSafeZone: showSocialSafeZone ?? this.showSocialSafeZone,
     );
   }
 
@@ -600,6 +611,8 @@ class TimelineWorkspaceSettings {
       'snapping': snapping.toJson(),
       'previewMediaQuality': previewMediaQuality.name,
       'trimMode': trimMode.name,
+      if (showCenterCross) 'showCenterCross': true,
+      if (showSocialSafeZone) 'showSocialSafeZone': true,
     };
   }
 
@@ -632,6 +645,8 @@ class TimelineWorkspaceSettings {
         (mode) => mode.name == json['trimMode'],
         orElse: () => TimelineTrimMode.standard,
       ),
+      showCenterCross: json['showCenterCross'] as bool? ?? false,
+      showSocialSafeZone: json['showSocialSafeZone'] as bool? ?? false,
     );
   }
 }

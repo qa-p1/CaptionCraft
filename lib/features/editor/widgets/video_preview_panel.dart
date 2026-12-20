@@ -19,6 +19,7 @@ import '../providers/editor_provider.dart';
 import '../providers/playback_provider.dart';
 import '../providers/subtitle_provider.dart';
 import '../widgets/animated_subtitle_overlay.dart';
+import '../widgets/framing_guides_overlay.dart';
 import '../widgets/preview_performance_monitor.dart';
 import '../widgets/preview_playback_clock.dart';
 import '../widgets/preview_transform_controls.dart';
@@ -5962,30 +5963,11 @@ class _VideoPreviewPanelState extends ConsumerState<VideoPreviewPanel>
                                 },
                               ),
                             ),
-                          if (editorState
-                                  .timeline
-                                  .canvasSettings
-                                  .showSafeAreas ||
-                              editorState.timeline.canvasSettings.showGrid)
+                          if (FramingGuides.of(editorState.timeline).any)
                             _CanvasBoundLayer(
                               aspectRatio: previewAspectRatio,
-                              child: IgnorePointer(
-                                child: CustomPaint(
-                                  painter: _CanvasGuidesPainter(
-                                    showSafeAreas: editorState
-                                        .timeline
-                                        .canvasSettings
-                                        .showSafeAreas,
-                                    showGrid: editorState
-                                        .timeline
-                                        .canvasSettings
-                                        .showGrid,
-                                    gridDivisions: editorState
-                                        .timeline
-                                        .canvasSettings
-                                        .gridDivisions,
-                                  ),
-                                ),
+                              child: FramingGuidesOverlay(
+                                guides: FramingGuides.of(editorState.timeline),
                               ),
                             ),
                           if (!_hasRenderedPreviewAudioMix)
@@ -8034,65 +8016,6 @@ class _CanvasBoundLayer extends StatelessWidget {
         child: ClipRect(child: child),
       ),
     );
-  }
-}
-
-class _CanvasGuidesPainter extends CustomPainter {
-  final bool showSafeAreas;
-  final bool showGrid;
-  final int gridDivisions;
-
-  const _CanvasGuidesPainter({
-    required this.showSafeAreas,
-    required this.showGrid,
-    required this.gridDivisions,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (showGrid) {
-      final divisions = gridDivisions.clamp(2, 6);
-      final gridPaint = Paint()
-        ..color = Colors.white.withValues(alpha: 0.18)
-        ..strokeWidth = 0.7;
-      for (var index = 1; index < divisions; index++) {
-        final x = size.width * index / divisions;
-        final y = size.height * index / divisions;
-        canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
-        canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
-      }
-    }
-    if (showSafeAreas) {
-      final safePaint = Paint()
-        ..color = Colors.white.withValues(alpha: 0.32)
-        ..strokeWidth = 0.8
-        ..style = PaintingStyle.stroke;
-      canvas.drawRect(
-        Rect.fromLTWH(
-          size.width * 0.05,
-          size.height * 0.05,
-          size.width * 0.9,
-          size.height * 0.9,
-        ),
-        safePaint,
-      );
-      canvas.drawRect(
-        Rect.fromLTWH(
-          size.width * 0.1,
-          size.height * 0.1,
-          size.width * 0.8,
-          size.height * 0.8,
-        ),
-        safePaint,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _CanvasGuidesPainter oldDelegate) {
-    return oldDelegate.showSafeAreas != showSafeAreas ||
-        oldDelegate.showGrid != showGrid ||
-        oldDelegate.gridDivisions != gridDivisions;
   }
 }
 

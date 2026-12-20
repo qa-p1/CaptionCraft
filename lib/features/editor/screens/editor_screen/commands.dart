@@ -96,6 +96,8 @@ extension _EditorCommands on _EditorScreenState {
         _addChapterMarker();
       case EditorShortcutCommand.toggleFullscreen:
         _setPreviewFullscreen(!_isPreviewFullscreen);
+      case EditorShortcutCommand.toggleFramingGuides:
+        _toggleFramingGuides();
       case EditorShortcutCommand.dismiss:
         if (_isPreviewFullscreen) {
           _setPreviewFullscreen(false);
