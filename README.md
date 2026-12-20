@@ -140,6 +140,7 @@ deploy its owner-scoped Firestore rules. Never commit signing material or API ke
 - [Effects, color and audio](docs/editor_effects_audio_status.md) · [Media runtime](docs/media-runtime.md)
 - [Asset-pack publishing](docs/asset-pack-deployment.md), [LUTs](docs/lut-pack.md), [sound effects](docs/sfx-library.md)
 - [Archive](docs/archive/): dated audits, plans and hand-off notes kept for history
+- [Audit findings and remediation](<Audit report/REMEDIATION.md>)
 
 For bug reports, include app version, OS/device, reproduction steps and sanitized
 logs. Never post API keys, recovery codes, signing files, or private media.

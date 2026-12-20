@@ -150,11 +150,13 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
         },
       );
 
+      _checkExportCancelled();
       final outputFile = File(outputPath);
       if (!await outputFile.exists() || await outputFile.length() == 0) {
         throw Exception('Export produced an invalid video file.');
       }
 
+      _checkExportCancelled();
       if (!mounted) return;
       setState(() {
         _outputPath = outputPath;
@@ -169,7 +171,9 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
       String? galleryWarning;
       if (widget.settings.saveToGallery && _supportsGallery) {
         try {
+          _checkExportCancelled();
           await _putInGallery(outputPath);
+          _checkExportCancelled();
           savedToGallery = true;
         } catch (_) {
           savedToGallery = false;
@@ -181,14 +185,10 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
 
       String? projectSaveWarning;
       try {
-        await ProjectLocalStorage.saveProject(
-          widget.project.copyWith(
-            timeline: widget.timeline,
-            subtitles: widget.entries,
-            globalStyle: widget.globalStyle,
-            lastExportPath: outputPath,
-            lastModifiedAt: DateTime.now(),
-          ),
+        _checkExportCancelled();
+        await ProjectLocalStorage.recordExport(
+          renderedProject: widget.project,
+          outputPath: outputPath,
         );
       } catch (_) {
         projectSaveWarning =
@@ -196,7 +196,9 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
             'project history.';
       }
 
+      _checkExportCancelled();
       final previewReady = await _initializePreview(outputPath);
+      _checkExportCancelled();
       final previewWarning = previewReady
           ? null
           : 'Video exported, but preview is unavailable on this device.';
@@ -223,6 +225,10 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
         _isExporting = false;
       });
     }
+  }
+
+  void _checkExportCancelled() {
+    if (_isCancelling || !mounted) throw StateError('Export cancelled.');
   }
 
   Future<void> _cancelExport() async {

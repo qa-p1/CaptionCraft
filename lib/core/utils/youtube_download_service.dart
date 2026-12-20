@@ -95,6 +95,10 @@ class FfmpegYoutubeMuxRunner implements YoutubeMuxRunner {
     ];
 
     try {
+      // A job cancelled before it started never launches its media work.
+      if (_cancelledJobs.contains(jobId)) {
+        throw const YoutubeDownloadCancelledException();
+      }
       final session = await FFmpegKit.executeWithArgumentsAsync(arguments, (
         completedSession,
       ) {

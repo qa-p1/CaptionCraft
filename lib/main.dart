@@ -11,6 +11,17 @@ import 'package:video_player_media_kit/video_player_media_kit.dart';
 import 'package:file_picker/file_picker.dart';
 import 'core/utils/linux_file_dialogs.dart';
 
+/// Desktop builds without a provisioned Firebase app open the local library.
+/// Mirrors [isDesktopPlatform] so the choice can be tested per platform.
+bool shouldLaunchLocalDesktop({
+  required TargetPlatform platform,
+  required bool firebaseConfigured,
+}) =>
+    !firebaseConfigured &&
+    (platform == TargetPlatform.windows ||
+        platform == TargetPlatform.linux ||
+        platform == TargetPlatform.macOS);
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   DesktopWindowCloseService.initialize();
@@ -31,7 +42,11 @@ void main() async {
 
   var launchMode = CaptionCraftLaunchMode.cloud;
   if (isDesktopPlatform &&
-      !DefaultFirebaseOptions.isConfiguredForCurrentPlatform) {
+      shouldLaunchLocalDesktop(
+        platform: defaultTargetPlatform,
+        firebaseConfigured:
+            DefaultFirebaseOptions.isConfiguredForCurrentPlatform,
+      )) {
     // This repository has no provisioned Firebase desktop application. Run a
     // truthful local-first editor on desktop instead of crashing at startup or
     // inventing credentials from another platform.

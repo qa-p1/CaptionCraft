@@ -55,6 +55,91 @@ void main() {
     ]);
   });
 
+  for (final (edge, writer) in [
+    for (final edge in ['move', 'start', 'end'])
+      for (final writer in ['marker', 'track mapper']) (edge, writer),
+  ]) {
+    testWidgets('concurrent $writer survives an active $edge gesture', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(520, 340));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final container = ProviderContainer(
+        overrides: [currentUserProvider.overrideWithValue(null)],
+      );
+      addTearDown(container.dispose);
+      final notifier = container.read(editorProvider.notifier);
+      notifier.loadProject(
+        videoPath: 'missing.mp4',
+        projectId: 'concurrent-edit',
+        projectName: 'Concurrent edit',
+        timeline: _linkedSourceTimeline(audioRole: TimelineTrackRole.regular),
+      );
+      notifier.selectClip('linked_video');
+      await tester.pumpWidget(_timelineHarness(container));
+      await tester.pumpAndSettle();
+      final target = find.byKey(
+        ValueKey(
+          edge == 'move'
+              ? 'timeline_clip_linked_video'
+              : 'timeline_trim_${edge}_linked_video',
+        ),
+      );
+      final gesture = await tester.startGesture(tester.getCenter(target));
+      await _armTimelineEdit(tester);
+      await gesture.moveBy(Offset(edge == 'end' ? -20 : 20, 0));
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(container.read(editorProvider).isTimelineGestureEditing, isTrue);
+      if (writer == 'marker') {
+        notifier.setTimeline(
+          container
+              .read(editorProvider)
+              .timeline
+              .copyWith(
+                markers: [
+                  TimelineMarker(
+                    position: const Duration(seconds: 2),
+                    label: 'Keep',
+                  ),
+                ],
+              ),
+        );
+      } else {
+        expect(
+          notifier.updateTrack(
+            'linked_audio_track',
+            (track) => track.copyWith(name: 'Keep'),
+          ),
+          isTrue,
+        );
+      }
+      expect(container.read(editorProvider).isTimelineGestureEditing, isFalse);
+      String currentValue() {
+        final timeline = container.read(editorProvider).timeline;
+        return writer == 'marker'
+            ? timeline.markers.single.label
+            : timeline.tracks
+                  .singleWhere((track) => track.id == 'linked_audio_track')
+                  .name;
+      }
+
+      await gesture.moveBy(const Offset(20, 0));
+      await tester.pump(const Duration(milliseconds: 32));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(currentValue(), 'Keep');
+      notifier.undo();
+      if (writer == 'marker') {
+        expect(container.read(editorProvider).timeline.markers, isEmpty);
+      } else {
+        expect(currentValue(), 'Separated audio');
+      }
+      notifier.redo();
+      expect(currentValue(), 'Keep');
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('selected audio clips expose direct draggable fade handles', (
     tester,
   ) async {

@@ -65,7 +65,7 @@ class PreviewCompositeRenderCancelled implements Exception {
   const PreviewCompositeRenderCancelled();
 
   @override
-  String toString() => 'Optimized preview rendering was paused for playback.';
+  String toString() => 'Optimized preview rendering was cancelled.';
 }
 
 /// Renders decoder-dense or effect-heavy timelines into a cached 480p proxy.
@@ -341,7 +341,9 @@ class TimelinePreviewCompositeService {
     for (final track in timeline.tracks) {
       if (hasVisualEffects(track.effectStack)) return true;
       for (final clip in track.clips) {
-        if (hasVisualEffects(clip.effectStack) ||
+        if (clip.chromaKeyEnabled ||
+            hasVisualEffects(clip.effectStack) ||
+            (clip.blur.isEnabled && clip.blur.mode == ClipBlurMode.region) ||
             needsExactColorPreview(clip.colorAdjustments)) {
           return true;
         }
@@ -358,7 +360,7 @@ class TimelinePreviewCompositeService {
     return operation;
   }
 
-  /// Stops background proxy work so interactive playback keeps CPU priority.
+  /// Stops an obsolete proxy job while leaving other media operations running.
   static Future<void> cancel(String fingerprint) async {
     _cancelledFingerprints.add(fingerprint);
     final sessionId = _activeSessionIds[fingerprint];

@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import '../constants/groq_constants.dart';
+import 'ffmpeg_filter_escape.dart';
 
 /// Chunk metadata for split audio files.
 class AudioChunk {
@@ -446,8 +447,8 @@ class FFmpegService {
     }
 
     final vfFilter = scaleFilter.isNotEmpty
-        ? '${scaleFilter}ass=$safeAssPath'
-        : 'ass=$safeAssPath';
+        ? '${scaleFilter}ass=${escapeFfmpegFilterValue(safeAssPath)}'
+        : 'ass=${escapeFfmpegFilterValue(safeAssPath)}';
 
     final session = await execute(
       [
@@ -677,11 +678,6 @@ class FFmpegService {
     } finally {
       if (!keepOutput) await _deleteFileBestEffort(outputPath);
     }
-  }
-
-  /// Cancel all running FFmpeg sessions. Reserved for application shutdown.
-  static Future<void> cancelAll() async {
-    await FFmpegKit.cancel();
   }
 
   static Future<double> _getMediaDurationMs(

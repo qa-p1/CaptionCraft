@@ -42,6 +42,7 @@ import '../../../core/utils/groq_service.dart';
 import '../../../core/utils/api_key_vault.dart';
 import '../../settings/screens/api_settings_screen.dart';
 import '../models/subtitle_entry.dart';
+import '../models/word_timing.dart';
 import '../models/subtitle_style_model.dart';
 import '../models/keyframe_curve_presets.dart';
 import '../models/clip_motion_presets.dart';
@@ -366,6 +367,14 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
         _scheduleProjectSave(changeType: 'timeline_changed');
       }
     });
+    ref.listen(
+      editorProvider.select((state) => state.isTimelineGestureEditing),
+      (prev, next) {
+        if (prev == true && !next) {
+          _scheduleProjectSave(changeType: 'timeline_gesture_committed');
+        }
+      },
+    );
 
     return PopScope(
       canPop: _allowPopAfterSave && !_isPreviewFullscreen,

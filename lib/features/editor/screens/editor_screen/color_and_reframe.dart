@@ -922,6 +922,7 @@ extension _EditorColorAndReframe on _EditorScreenState {
             notifier.setTimeline(
               ref.read(editorProvider).timeline.copyWith(colorManagement: next),
               recordHistory: recordHistory,
+              gestureUpdate: ref.read(editorProvider).isTimelineGestureEditing,
             );
           }
 

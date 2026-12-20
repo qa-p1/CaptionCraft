@@ -260,8 +260,9 @@ class TimelineEditorController extends ChangeNotifier {
             sourceTrackId: entry.$1.id,
             relativeStart: entry.$2.startTime - origin,
             subtitle: _subtitleState.entries
-                .where((cue) => cue.id == entry.$2.id)
-                .firstOrNull,
+                .where((subtitle) => subtitle.id == entry.$2.id)
+                .firstOrNull
+                ?.copyWith(),
           ),
       ],
     );
@@ -906,6 +907,7 @@ class TimelineEditorController extends ChangeNotifier {
         final newId = const Uuid().v4();
         final offset = source.startTime - _clipboard.origin;
         final nextStart = targetStart + offset;
+        final displacement = nextStart - source.startTime;
         final shiftedEntry = source.copyWith(
           id: newId,
           startTime: nextStart,
@@ -914,8 +916,8 @@ class TimelineEditorController extends ChangeNotifier {
               ?.map(
                 (word) => WordTiming(
                   word: word.word,
-                  startTime: word.startTime + nextStart - source.startTime,
-                  endTime: word.endTime + nextStart - source.startTime,
+                  startTime: word.startTime + displacement,
+                  endTime: word.endTime + displacement,
                 ),
               )
               .toList(),

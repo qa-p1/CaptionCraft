@@ -19,6 +19,8 @@ import '../../features/editor/models/timeline_models.dart';
 import '../../shared/models/project_model.dart';
 import 'caption_font_service.dart';
 import 'ffmpeg_service.dart';
+import 'ffmpeg_filter_escape.dart';
+import 'effect_animation_plan.dart';
 import 'media_job.dart';
 import 'export_output_transaction.dart';
 import 'subtitle_export_service.dart';
@@ -1342,6 +1344,7 @@ class TimelineExportService {
             sourceLabel: currentCanvasLabel,
             onlyTrackIndex: trackIndex,
             startingEffectIndex: nextTimelineEffectIndex,
+            framesPerSecond: canvasSize.framesPerSecond,
           );
           currentCanvasLabel = result.sourceLabel;
           nextTimelineEffectIndex = result.nextEffectIndex;
@@ -1404,6 +1407,9 @@ class TimelineExportService {
           'setpts=(PTS-STARTPTS)/${_number(playbackRate)}',
           'trim=duration=${_seconds(clipDuration)}',
         ],
+        // Effect automation is evaluated on output frames, including when
+        // still images or source videos have a lower native frame rate.
+        'fps=${canvasSize.framesPerSecond}',
         ..._cropFilters(clip.crop),
         ..._inputColorTransformFilters(
           input,
@@ -1503,6 +1509,7 @@ class TimelineExportService {
               ? Duration.zero
               : clip.startTime,
           animationDuration: clip.duration,
+          animationFramesPerSecond: canvasSize.framesPerSecond,
         );
         stackSource = stackResult.sourceLabel;
         scopedStackIndex++;
@@ -1534,9 +1541,9 @@ class TimelineExportService {
       final fontsDirectoryOption =
           captionFontDirectory == null || captionFontDirectory.trim().isEmpty
           ? ''
-          : ":fontsdir='${_escapeFilterPath(captionFontDirectory)}'";
+          : ":fontsdir=${_escapeFilterPath(captionFontDirectory)}";
       filters.add(
-        '[$videoSource]ass=filename=\'${_escapeFilterPath(assPath)}\''
+        '[$videoSource]ass=filename=${_escapeFilterPath(assPath)}'
         '$fontsDirectoryOption'
         '[$assOutput]',
       );
@@ -1548,6 +1555,7 @@ class TimelineExportService {
       stack: timeline.projectEffectStack,
       labelPrefix: 'projectStack',
       animationDuration: timelineDuration,
+      animationFramesPerSecond: canvasSize.framesPerSecond,
     ).sourceLabel;
     final outputColorFilters = _outputColorTransformFilters(
       timeline.colorManagement,
@@ -1640,9 +1648,22 @@ class TimelineExportService {
             .toInt();
         final fadeInSeconds = clip.effectiveAudioFadeInMs / 1000;
         final fadeOutSeconds = clip.effectiveAudioFadeOutMs / 1000;
+        final audioEffectStack = timeline.effectStackForClip(
+          clip,
+          track: input.track,
+        );
+        final usesDeReverb = audioEffectStack.effects.any(
+          (effect) =>
+              effect.enabled &&
+              effect.intensity > 0.0001 &&
+              effect.type == EditorEffectType.deReverb,
+        );
         final audioChain = <String>[
           if (clip.isReversed) 'areverse',
           'asetpts=PTS-STARTPTS',
+          // asetrate in pitch/stretch assumes a 48 kHz source. Resample
+          // without changing its channel layout before interpreting the rate.
+          'aresample=48000',
           ..._atempoFilters(clip.playbackRate),
           ..._timeStretchFilters(
             mix.timeStretch,
@@ -1674,9 +1695,8 @@ class TimelineExportService {
                 input: input,
               ),
             ),
-          ..._audioEffectFilters(
-            timeline.effectStackForClip(clip, track: input.track),
-          ),
+          ..._audioEffectFilters(audioEffectStack),
+          if (usesDeReverb) 'atrim=duration=${_seconds(clip.duration)}',
           _audioVolumeFilter(
             clip,
             track: input.track,
@@ -1780,6 +1800,7 @@ class TimelineExportService {
     required String sourceLabel,
     int? onlyTrackIndex,
     int startingEffectIndex = 0,
+    int framesPerSecond = 30,
   }) {
     final effectClips = <(int, TimelineClip)>[];
     for (final trackEntry in timeline.tracks.asMap().entries) {
@@ -1918,6 +1939,7 @@ class TimelineExportService {
         labelPrefix: 'adjustmentStack$appliedEffectIndex',
         enableExpression: enableExpression,
         animationDuration: clip.duration,
+        animationFramesPerSecond: framesPerSecond,
         filterTimeOffset: clip.startTime,
       );
       if (stackResult.appliedEffects > 0) {
@@ -2446,8 +2468,8 @@ class TimelineExportService {
               'release=${_number(value('release', 250).clamp(0.01, 5000))}',
         EditorEffectType.limiter =>
           'alimiter=limit=${_number(_dbToLinear(value('limit', -1)))}:'
-              'attack=${_number(value('attack', 5).clamp(0.01, 2000))}:'
-              'release=${_number(value('release', 50).clamp(0.01, 5000))}',
+              'attack=${_number(value('attack', 5).clamp(0.1, 80))}:'
+              'release=${_number(value('release', 50).clamp(1, 8000))}',
         EditorEffectType.noiseGate =>
           'agate=threshold=${_number(_dbToLinear(value('threshold', -45)))}:'
               'range=${_number(_dbToLinear(value('range', -18) * intensity))}',
@@ -2500,9 +2522,15 @@ class TimelineExportService {
         }(),
         EditorEffectType.deReverb => () {
           final room = value('room', 0.5).clamp(0.0, 1.0);
+          final patch = _number(0.001 + room * 0.003);
+          final blockSize = (double.parse(patch) * 48000).round() * 2 + 1;
+          // anlmdn processes fixed H=2*K+1 blocks. Its short EOF frame can
+          // write past the native output allocation. Supply complete blocks
+          // at the known sample rate; clip/bus trims discard only flush zeros.
           return 'highpass=f=${_number(70 + amount * 80)}:poles=2,'
+              'aresample=48000,asetnsamples=n=$blockSize:p=1,'
               'anlmdn=s=${_number((0.0001 + amount * 0.012).clamp(0.0001, 0.02))}:'
-              'p=${_number(0.001 + room * 0.003)}:'
+              'p=$patch:'
               'r=${_number(0.004 + room * 0.012)}:'
               'm=${_number(7 + amount * 18)},'
               'agate=threshold=${_number(_dbToLinear(-55 + amount * 18))}:'
@@ -3355,6 +3383,8 @@ class TimelineExportService {
     required Duration filterTimeOffset,
     required Duration? duration,
     String? outerEnableExpression,
+    required int framesPerSecond,
+    required String targetPrefix,
   }) {
     if (duration == null ||
         duration <= Duration.zero ||
@@ -3366,12 +3396,34 @@ class TimelineExportService {
       );
     }
 
-    final durationUs = duration.inMicroseconds;
-    final segmentCount = (durationUs / 83333).ceil().clamp(1, 180);
+    final times = effectAnimationTimes(
+      effect: effect,
+      duration: duration,
+      parameterTimeOffset: parameterTimeOffset,
+      framesPerSecond: framesPerSecond,
+    );
+    final nativePlan = planAnimatedEffectGraph(
+      times: times,
+      graphAt: (sample) => [
+        _editorEffectFilters(
+          EditorEffectStack(effects: [effect]),
+          time: parameterTimeOffset + sample,
+          enableExpression: outerEnableExpression,
+        ).join(','),
+      ],
+      filterTimeOffset: filterTimeOffset,
+      targetPrefix: targetPrefix,
+    );
+    if (nativePlan != null) {
+      return [
+        if (nativePlan.commandFilter != null) nativePlan.commandFilter!,
+        ...nativePlan.filters,
+      ];
+    }
     final segments = <({int startUs, int endUs, List<String> filters})>[];
-    for (var index = 0; index < segmentCount; index++) {
-      final startUs = (durationUs * index / segmentCount).round();
-      final endUs = (durationUs * (index + 1) / segmentCount).round();
+    for (var index = 0; index + 1 < times.length; index++) {
+      final startUs = times[index].inMicroseconds;
+      final endUs = times[index + 1].inMicroseconds;
       final sampleUs = startUs + ((endUs - startUs) / 2).round();
       final rawFilters = _editorEffectFilters(
         EditorEffectStack(effects: [effect]),
@@ -3416,6 +3468,7 @@ class TimelineExportService {
     Duration time = Duration.zero,
     Duration parameterTimeOffset = Duration.zero,
     Duration? animationDuration,
+    int animationFramesPerSecond = 30,
     Duration filterTimeOffset = Duration.zero,
     String? enableExpression,
   }) {
@@ -3427,9 +3480,7 @@ class TimelineExportService {
           effect.intensity <= 0.0001) {
         continue;
       }
-      final canUseCompositeGraph =
-          _usesCompositeEffectGraph(effect.type) &&
-          (animationDuration == null || effect.keyframes.length < 2);
+      final canUseCompositeGraph = _usesCompositeEffectGraph(effect.type);
       if (canUseCompositeGraph) {
         final outputLabel = '${labelPrefix}Output$appliedEffects';
         final needsBlend =
@@ -3437,13 +3488,17 @@ class TimelineExportService {
             effect.intensity < 0.999 ||
             enableExpression != null;
         if (!needsBlend) {
-          _appendCompositeEditorEffectGraph(
+          _appendAnimatedCompositeEditorEffectGraph(
             filters: filters,
             sourceLabel: currentSource,
             outputLabel: outputLabel,
             effect: effect,
-            time: time + parameterTimeOffset,
+            time: time,
             labelPrefix: '${labelPrefix}Composite$appliedEffects',
+            duration: animationDuration,
+            parameterTimeOffset: parameterTimeOffset,
+            filterTimeOffset: filterTimeOffset,
+            framesPerSecond: animationFramesPerSecond,
           );
         } else {
           final originalLabel = '${labelPrefix}Original$appliedEffects';
@@ -3455,13 +3510,17 @@ class TimelineExportService {
             '[$currentSource]split=3'
             '[$originalLabel][$effectInputLabel][$maskInputLabel]',
           );
-          _appendCompositeEditorEffectGraph(
+          _appendAnimatedCompositeEditorEffectGraph(
             filters: filters,
             sourceLabel: effectInputLabel,
             outputLabel: processedLabel,
             effect: effect,
-            time: time + parameterTimeOffset,
+            time: time,
             labelPrefix: '${labelPrefix}Composite$appliedEffects',
+            duration: animationDuration,
+            parameterTimeOffset: parameterTimeOffset,
+            filterTimeOffset: filterTimeOffset,
+            framesPerSecond: animationFramesPerSecond,
           );
           final maskExpression = _editorEffectMaskExpression(
             effect.mask,
@@ -3488,6 +3547,8 @@ class TimelineExportService {
         parameterTimeOffset: parameterTimeOffset,
         filterTimeOffset: filterTimeOffset,
         duration: animationDuration,
+        framesPerSecond: animationFramesPerSecond,
+        targetPrefix: '${labelPrefix}Animated$appliedEffects',
         outerEnableExpression: effect.mask == null && effect.intensity >= 0.999
             ? enableExpression
             : null,
@@ -3549,6 +3610,145 @@ class TimelineExportService {
       EditorEffectType.reflection => true,
       _ => false,
     };
+  }
+
+  static void _appendAnimatedCompositeEditorEffectGraph({
+    required List<String> filters,
+    required String sourceLabel,
+    required String outputLabel,
+    required EditorEffect effect,
+    required Duration time,
+    required String labelPrefix,
+    required Duration? duration,
+    required Duration parameterTimeOffset,
+    required Duration filterTimeOffset,
+    required int framesPerSecond,
+  }) {
+    void appendStatic(
+      List<String> graph,
+      Duration sample,
+      String input,
+      String output,
+      String prefix,
+    ) {
+      _appendCompositeEditorEffectGraph(
+        filters: graph,
+        sourceLabel: input,
+        outputLabel: output,
+        effect: effect,
+        time: parameterTimeOffset + sample,
+        labelPrefix: prefix,
+      );
+    }
+
+    if (duration == null ||
+        duration <= Duration.zero ||
+        effect.keyframes.length < 2) {
+      appendStatic(filters, time, sourceLabel, outputLabel, labelPrefix);
+      return;
+    }
+    final times = effectAnimationTimes(
+      effect: effect,
+      duration: duration,
+      parameterTimeOffset: parameterTimeOffset,
+      framesPerSecond: framesPerSecond,
+    );
+    final plan = planAnimatedEffectGraph(
+      times: times,
+      graphAt: (sample) {
+        final graph = <String>[];
+        appendStatic(graph, sample, sourceLabel, outputLabel, labelPrefix);
+        return graph;
+      },
+      filterTimeOffset: filterTimeOffset,
+      targetPrefix: labelPrefix,
+    );
+    if (plan != null) {
+      if (plan.commandFilter == null) {
+        filters.addAll(plan.filters);
+      } else {
+        final animatedInput = '${labelPrefix}AnimatedInput';
+        filters.add('[$sourceLabel]${plan.commandFilter}[$animatedInput]');
+        filters.addAll(
+          plan.filters.map(
+            (filter) => filter.replaceAll('[$sourceLabel]', '[$animatedInput]'),
+          ),
+        );
+      }
+      return;
+    }
+
+    // A few native options (for example geq position expressions and edge
+    // thresholds) do not accept runtime commands. Retain the same composite
+    // on both paths and select its key-aware snapshots with a temporal mask.
+    final segments =
+        <
+          ({
+            Duration start,
+            Duration end,
+            Duration sample,
+            List<String> signature,
+          })
+        >[];
+    for (var index = 0; index + 1 < times.length; index++) {
+      final start = times[index];
+      final end = times[index + 1];
+      final sample = Duration(
+        microseconds: (start.inMicroseconds + end.inMicroseconds) ~/ 2,
+      );
+      final signature = <String>[];
+      appendStatic(
+        signature,
+        sample,
+        'signatureInput',
+        'signatureOutput',
+        'signature',
+      );
+      if (segments.isNotEmpty &&
+          listEquals(segments.last.signature, signature)) {
+        final previous = segments.removeLast();
+        segments.add((
+          start: previous.start,
+          end: end,
+          sample: previous.sample,
+          signature: signature,
+        ));
+      } else {
+        segments.add((
+          start: start,
+          end: end,
+          sample: sample,
+          signature: signature,
+        ));
+      }
+    }
+    final originalSource = '${labelPrefix}OriginalSource';
+    final branches = StringBuffer('[$originalSource]');
+    for (final entry in segments.indexed) {
+      branches.write('[${labelPrefix}Segment${entry.$1}Input]');
+      branches.write('[${labelPrefix}Segment${entry.$1}MaskInput]');
+    }
+    filters.add('[$sourceLabel]split=${1 + segments.length * 2}$branches');
+    var current = originalSource;
+    for (final entry in segments.indexed) {
+      final segment = entry.$2;
+      final prefix = '${labelPrefix}Segment${entry.$1}';
+      final input = '${prefix}Input';
+      final maskInput = '${prefix}MaskInput';
+      final processed = '${prefix}Processed';
+      final mask = '${prefix}Mask';
+      final output = entry.$1 == segments.length - 1
+          ? outputLabel
+          : '${prefix}Output';
+      appendStatic(filters, segment.sample, input, processed, prefix);
+      final interval =
+          'gte(T,${_seconds(filterTimeOffset + segment.start)})*lt(T,${_seconds(filterTimeOffset + segment.end)})';
+      filters.add('[$maskInput]format=gray,geq=lum=\'255*($interval)\'[$mask]');
+      filters.add(
+        '[$current][$processed][$mask]maskedmerge=planes=15[$output]',
+      );
+      current = output;
+    }
   }
 
   static void _appendCompositeEditorEffectGraph({
@@ -3770,6 +3970,10 @@ class TimelineExportService {
     EditorEffect effect, {
     String sourceLabel = 'input',
     Duration time = Duration.zero,
+    Duration? animationDuration,
+    int framesPerSecond = 30,
+    Duration parameterTimeOffset = Duration.zero,
+    Duration filterTimeOffset = Duration.zero,
   }) {
     final filters = <String>[];
     final result = _appendEditorEffectStackGraph(
@@ -3778,6 +3982,10 @@ class TimelineExportService {
       stack: EditorEffectStack(effects: [effect]),
       labelPrefix: 'testEffect',
       time: time,
+      animationDuration: animationDuration,
+      animationFramesPerSecond: framesPerSecond,
+      parameterTimeOffset: parameterTimeOffset,
+      filterTimeOffset: filterTimeOffset,
     );
     return (filterGraph: filters.join(';'), outputLabel: result.sourceLabel);
   }
@@ -4189,7 +4397,7 @@ class TimelineExportService {
         EditorEffectType.lut => () {
           final lutPath = effect.parameters['path'];
           if (lutPath is! String || lutPath.trim().isEmpty) return '';
-          return "lut3d=file='${_escapeFilterPath(lutPath)}'";
+          return 'lut3d=file=${_escapeFilterPath(lutPath)}';
         }(),
         EditorEffectType.equalizer ||
         EditorEffectType.compressor ||
@@ -4592,14 +4800,9 @@ class TimelineExportService {
         '${blue.toRadixString(16).padLeft(2, '0')}';
   }
 
-  static String _escapeFilterPath(String value) {
-    return value
-        .replaceAll('\\', '/')
-        .replaceAll(':', r'\:')
-        .replaceAll("'", r"\'")
-        .replaceAll('[', r'\[')
-        .replaceAll(']', r'\]');
-  }
+  static String _escapeFilterPath(String value) => escapeFfmpegFilterValue(
+    Platform.isWindows ? value.replaceAll(r'\', '/') : value,
+  );
 }
 
 class TimelineRenderInput {

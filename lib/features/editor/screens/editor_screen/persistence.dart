@@ -10,6 +10,29 @@ extension _EditorPersistence on _EditorScreenState {
     _saveDebounce?.cancel();
     _remoteSaveDebounce?.cancel();
     final userUid = ref.read(currentUserProvider)?.uid;
+    final editorState = ref.read(editorProvider);
+    if (!immediate && editorState.isTimelineGestureEditing) {
+      // Keep a shallow, current fallback for unexpected route disposal. Merge
+      // and normalize the caption document once at commit, rather than for
+      // every pointer sample. Lifecycle/close flushes still capture immediately.
+      final subtitles = ref.read(subtitleProvider);
+      final now = DateTime.now();
+      _projectSnapshot = _projectSnapshot.copyWith(
+        timeline: editorState.timeline,
+        durationMs: editorState.timeline.duration.inMilliseconds,
+        subtitles: subtitles.entries,
+        globalStyle: subtitles.globalStyle,
+        lastModifiedAt: now,
+        captionsModifiedAt: _changeAffectsCaptions(changeType)
+            ? now
+            : _projectSnapshot.captionsModifiedAt,
+      );
+      _hasUnsavedLocalChanges = true;
+      if (userUid != null) {
+        _remoteSyncPending = true;
+      }
+      return;
+    }
     final project = _captureProjectSnapshot(
       captionsChanged: _changeAffectsCaptions(changeType),
     );

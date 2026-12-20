@@ -126,17 +126,23 @@ lavfi.rect.score=0.045000
   });
 
   test(
-    'tracking filter follows a moving target and emits real samples',
+    'tracking filter follows a moving target through punctuation paths',
     () async {
       if (!await _commandExists('ffmpeg')) {
         markTestSkipped('Desktop FFmpeg is not installed.');
         return;
       }
-      final directory = await Directory.systemTemp.createTemp(
+      final root = await Directory.systemTemp.createTemp(
         'captioncraft_tracking_',
       );
+      final directory = await Directory(
+        path.join(
+          root.path,
+          "O'Brien, [object]; support${Platform.isWindows ? '' : r'\literal'}",
+        ),
+      ).create();
       addTearDown(() async {
-        if (await directory.exists()) await directory.delete(recursive: true);
+        if (await root.exists()) await root.delete(recursive: true);
       });
       final sourcePath = path.join(directory.path, 'moving.mp4');
       final objectPath = path.join(directory.path, 'object.png');

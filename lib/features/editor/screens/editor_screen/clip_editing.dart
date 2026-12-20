@@ -57,6 +57,7 @@ extension _EditorClipEditing on _EditorScreenState {
         .setTimeline(
           editorState.timeline.copyWith(tracks: nextTracks),
           recordHistory: recordHistory,
+          gestureUpdate: ref.read(editorProvider).isTimelineGestureEditing,
         );
   }
 
@@ -74,7 +75,11 @@ extension _EditorClipEditing on _EditorScreenState {
       );
       ref
           .read(editorProvider.notifier)
-          .setTimeline(nextTimeline, recordHistory: recordHistory);
+          .setTimeline(
+            nextTimeline,
+            recordHistory: recordHistory,
+            gestureUpdate: ref.read(editorProvider).isTimelineGestureEditing,
+          );
       ref
           .read(subtitleProvider.notifier)
           .syncFromTimeline(nextTimeline.subtitleEntries);
@@ -950,9 +955,39 @@ extension _EditorClipEditing on _EditorScreenState {
         ..sort((a, b) => a.startTime.compareTo(b.startTime));
       return candidate.copyWith(clips: clips);
     }).toList();
-    ref
-        .read(editorProvider.notifier)
-        .setTimeline(timeline.copyWith(tracks: nextTracks));
+    final notifier = ref.read(editorProvider.notifier);
+    final nextTimeline = timeline.copyWith(tracks: nextTracks);
+    if (clip.type == TimelineTrackType.subtitle) {
+      // The timeline mirror omits word timings, confidence and per-cue style.
+      // Duplicate the authoritative cue so the copy keeps them.
+      final subtitleState = ref.read(subtitleProvider);
+      final original =
+          subtitleState.entries
+              .where((entry) => entry.id == clip.id)
+              .firstOrNull ??
+          clip.toSubtitleEntry()!;
+      final shift = duplicate.startTime - original.startTime;
+      final duplicateEntry = original.copyWith(
+        id: duplicate.id,
+        startTime: duplicate.startTime,
+        endTime: duplicate.endTime,
+        words: original.words
+            ?.map(
+              (word) => WordTiming(
+                word: word.word,
+                startTime: word.startTime + shift,
+                endTime: word.endTime + shift,
+              ),
+            )
+            .toList(),
+      );
+      notifier.replaceTimelineAndSubtitleEntries(
+        timeline: nextTimeline,
+        entries: [...subtitleState.entries, duplicateEntry],
+      );
+    } else {
+      notifier.setTimeline(nextTimeline);
+    }
     ref.read(editorProvider.notifier)
       ..selectTrack(track.id)
       ..selectClip(duplicate.id);
@@ -1165,54 +1200,67 @@ extension _EditorClipEditing on _EditorScreenState {
       effectStack: target.effectStack.trimmedToDuration(nextDuration),
     );
 
+    // Linked captions follow the source range they describe: cues outside
+    // the kept range are dropped, boundary cues are clipped, and words move
+    // with source offset, speed and direction.
+    final subtitleState = ref.read(subtitleProvider);
+    final entriesById = {
+      for (final entry in subtitleState.entries) entry.id: entry,
+    };
+    final linkedCaptions = timeline.tracks
+        .where((lane) => lane.type == TimelineTrackType.subtitle)
+        .expand((lane) => lane.clips)
+        .where((cue) => cue.linkedClipId == target.id)
+        .toList();
+    final remappedById = {
+      for (final entry in target.remapSubtitlesForSourceRange(
+        updatedClip: updatedTarget,
+        entries: linkedCaptions.map(
+          (cue) => entriesById[cue.id] ?? cue.toSubtitleEntry()!,
+        ),
+      ))
+        entry.id: entry,
+    };
+
     final nextTracks = timeline.tracks.map((candidateTrack) {
-      final clips = candidateTrack.clips.map((clip) {
-        if (clip.id == target.id) {
-          return updatedTarget;
-        }
-        if (clip.type == TimelineTrackType.audio &&
-            clip.linkedClipId == target.id) {
-          return isExactSeparatedAudioTransportMirror(
-                video: target,
-                audio: clip,
-              )
-              ? syncSeparatedAudioTransport(
-                  audio: clip,
-                  updatedVideo: updatedTarget,
-                )
-              : clip;
-        }
-        if (candidateTrack.type == TimelineTrackType.subtitle &&
-            clip.linkedClipId == target.id) {
-          final oldDurationMs = math.max(1, target.duration.inMilliseconds);
-          final startRatio =
-              (clip.startTime - target.startTime).inMilliseconds /
-              oldDurationMs;
-          final endRatio =
-              (clip.endTime - target.startTime).inMilliseconds / oldDurationMs;
-          return clip.copyWith(
-            startTime:
-                target.startTime +
-                Duration(
-                  milliseconds: (nextDuration.inMilliseconds * startRatio)
-                      .round(),
-                ),
-            endTime:
-                target.startTime +
-                Duration(
-                  milliseconds: (nextDuration.inMilliseconds * endRatio)
-                      .round(),
-                ),
-          );
-        }
-        if (isBase && clip.startTime >= oldEnd) {
-          return clip.copyWith(
-            startTime: clip.startTime + rippleDelta,
-            endTime: clip.endTime + rippleDelta,
-          );
-        }
-        return clip;
-      }).toList()..sort((a, b) => a.startTime.compareTo(b.startTime));
+      final clips =
+          candidateTrack.clips
+              .map<TimelineClip?>((clip) {
+                if (clip.id == target.id) {
+                  return updatedTarget;
+                }
+                if (clip.type == TimelineTrackType.audio &&
+                    clip.linkedClipId == target.id) {
+                  return isExactSeparatedAudioTransportMirror(
+                        video: target,
+                        audio: clip,
+                      )
+                      ? syncSeparatedAudioTransport(
+                          audio: clip,
+                          updatedVideo: updatedTarget,
+                        )
+                      : clip;
+                }
+                if (candidateTrack.type == TimelineTrackType.subtitle &&
+                    clip.linkedClipId == target.id) {
+                  final entry = remappedById[clip.id];
+                  if (entry == null) return null;
+                  return clip.copyWith(
+                    startTime: entry.startTime,
+                    endTime: entry.endTime,
+                  );
+                }
+                if (isBase && clip.startTime >= oldEnd) {
+                  return clip.copyWith(
+                    startTime: clip.startTime + rippleDelta,
+                    endTime: clip.endTime + rippleDelta,
+                  );
+                }
+                return clip;
+              })
+              .whereType<TimelineClip>()
+              .toList()
+            ..sort((a, b) => a.startTime.compareTo(b.startTime));
       return candidateTrack.copyWith(clips: clips);
     }).toList();
     final markers = timeline.markers.map((marker) {
@@ -1232,10 +1280,33 @@ extension _EditorClipEditing on _EditorScreenState {
       );
       return;
     }
-    ref.read(editorProvider.notifier).setTimeline(nextTimeline);
+    final nextEntries = nextTimeline.subtitleEntries.map((cue) {
+      final remapped = remappedById[cue.id];
+      if (remapped != null) return remapped;
+      final original = entriesById[cue.id];
+      if (original == null) return cue;
+      final shift = cue.startTime - original.startTime;
+      return original.copyWith(
+        startTime: cue.startTime,
+        endTime: cue.endTime,
+        words: original.words
+            ?.map(
+              (word) => WordTiming(
+                word: word.word,
+                startTime: word.startTime + shift,
+                endTime: word.endTime + shift,
+              ),
+            )
+            .toList(),
+      );
+    }).toList();
+    // Timeline and caption documents change together as one undo step.
     ref
-        .read(subtitleProvider.notifier)
-        .syncFromTimeline(nextTimeline.subtitleEntries);
+        .read(editorProvider.notifier)
+        .replaceTimelineAndSubtitleEntries(
+          timeline: nextTimeline,
+          entries: nextEntries,
+        );
   }
 
   void _updateCanvasSettings(
@@ -1250,6 +1321,7 @@ extension _EditorClipEditing on _EditorScreenState {
             canvasSettings: mapper(editorState.timeline.canvasSettings),
           ),
           recordHistory: recordHistory,
+          gestureUpdate: ref.read(editorProvider).isTimelineGestureEditing,
         );
   }
 }

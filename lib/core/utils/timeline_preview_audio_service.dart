@@ -74,6 +74,10 @@ class TimelinePreviewAudioService {
   }) {
     final exists = fileExists ?? (path) => File(path).existsSync();
     final version = sourceVersion ?? _sourceVersion;
+    final assetsById = <String, EditorAssetReference>{};
+    for (final asset in timeline.assets) {
+      assetsById.putIfAbsent(asset.id, () => asset);
+    }
     final explicitVisualAudioOwners = <({String visualClipId, String assetId})>{
       for (final track in timeline.tracks)
         if (track.section == TimelineTrackSection.audio)
@@ -159,11 +163,11 @@ class TimelinePreviewAudioService {
             ))) {
           continue;
         }
+        final asset = assetsById[clip.assetId];
         if (clip.type == TimelineTrackType.video &&
-            !timeline.clipHasAudio(clip)) {
+            asset?.metadata['hasAudio'] == false) {
           continue;
         }
-        final asset = timeline.assetForClip(clip);
         final assetPath = asset?.sourcePath?.trim();
         final sourcePath = assetPath != null && assetPath.isNotEmpty
             ? assetPath
@@ -222,6 +226,7 @@ class TimelinePreviewAudioService {
     ];
     final maximumConcurrentVoices = _maximumConcurrentVoices(inputs);
     final sourceVersions = <String, String>{};
+    final hasAutoDuck = selected.any((item) => item.clip.autoDuck);
     final fingerprintPayload = <String, Object?>{
       'durationUs': timeline.duration.inMicroseconds,
       'inputs': [
@@ -275,7 +280,7 @@ class TimelinePreviewAudioService {
       // clips do not own an audio stream themselves.
       'dialogueWindows': [
         for (final track in timeline.tracks)
-          if (selected.any((item) => item.clip.autoDuck) &&
+          if (hasAutoDuck &&
               !track.isHidden &&
               (track.type == TimelineTrackType.text ||
                   track.type == TimelineTrackType.subtitle))

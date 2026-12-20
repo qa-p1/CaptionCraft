@@ -1,4 +1,5 @@
 import 'package:uuid/uuid.dart';
+import '../../../core/utils/project_parse_diagnostics.dart';
 import 'subtitle_style_model.dart';
 import 'word_timing.dart';
 
@@ -74,26 +75,39 @@ class SubtitleEntry {
           Map<String, dynamic>.from(styleData),
         );
       } catch (_) {
+        recordProjectParseLoss('Could not restore a subtitle style override.');
         styleOverride = null;
       }
+    }
+
+    if (styleData != null && styleData is! Map) {
+      recordProjectParseLoss('Expected a subtitle style override map.');
     }
 
     List<WordTiming>? words;
     final wordData = json['words'];
     if (wordData is List) {
       final restoredWords = <WordTiming>[];
-      for (final candidate in wordData.whereType<Map>()) {
+      for (final candidate in wordData) {
+        if (candidate is! Map) {
+          recordProjectParseLoss('Invalid subtitle word timing.');
+          continue;
+        }
         try {
           restoredWords.add(
             WordTiming.fromJson(Map<String, dynamic>.from(candidate)),
           );
         } catch (_) {
+          recordProjectParseLoss('Could not restore a subtitle word timing.');
           // A damaged word timing must not make the whole project unreadable.
         }
       }
       if (restoredWords.isNotEmpty) words = restoredWords;
     }
 
+    if (wordData != null && wordData is! List) {
+      recordProjectParseLoss('Expected a subtitle word timing list.');
+    }
     final storedId = json['id'];
     return SubtitleEntry(
       id: storedId is String && storedId.isNotEmpty ? storedId : null,

@@ -146,6 +146,7 @@ class EditorNotifier extends StateNotifier<EditorState> {
   final List<_EditorHistorySnapshot> _redoStack = [];
   EditorEffectStack? _effectStackClipboard;
   bool _isTimelineGestureEditing = false;
+  int _batchedEditDepth = 0;
   bool _timelineChangedDuringGesture = false;
   _EditorHistorySnapshot? _timelineGestureBaseline;
   bool _isRestoringEditorSubtitleState = false;
@@ -229,7 +230,18 @@ class EditorNotifier extends StateNotifier<EditorState> {
     state = state.copyWith(waveformPath: path);
   }
 
-  void setTimeline(EditorTimeline timeline, {bool recordHistory = true}) {
+  void setTimeline(
+    EditorTimeline timeline, {
+    bool recordHistory = true,
+    bool gestureUpdate = false,
+  }) {
+    // External edits commit the current gesture before publishing their own
+    // state. A pointer session may only publish while it still owns the edit.
+    // Commands inside [runAsSingleEdit] belong to that batch instead.
+    if (gestureUpdate && !_isTimelineGestureEditing) return;
+    if (!gestureUpdate && _isTimelineGestureEditing && _batchedEditDepth == 0) {
+      endTimelineGestureEdit();
+    }
     final normalizedTimeline = timeline.withoutTrackOverlaps();
     if (identical(state.timeline, normalizedTimeline)) return;
     if (_isTimelineGestureEditing) {
@@ -316,6 +328,21 @@ class EditorNotifier extends StateNotifier<EditorState> {
       isTimelineGestureEditing: false,
       editRevision: state.editRevision + 1,
     );
+  }
+
+  /// Runs several discrete commands (for example one split per track) as a
+  /// single undoable edit. Unlike a pointer gesture, the commands inside
+  /// publish their own timelines without committing the batch early.
+  void runAsSingleEdit(void Function() edits) {
+    final ownsEdit = !_isTimelineGestureEditing;
+    if (ownsEdit) beginTimelineGestureEdit();
+    _batchedEditDepth++;
+    try {
+      edits();
+    } finally {
+      _batchedEditDepth--;
+      if (ownsEdit) endTimelineGestureEdit();
+    }
   }
 
   void beginTimelineGestureEdit() {
@@ -517,6 +544,7 @@ class EditorNotifier extends StateNotifier<EditorState> {
         workspaceSettings: mapper(state.timeline.workspaceSettings),
       ),
       recordHistory: recordHistory,
+      gestureUpdate: _isTimelineGestureEditing,
     );
   }
 
@@ -543,6 +571,7 @@ class EditorNotifier extends StateNotifier<EditorState> {
     setTimeline(
       state.timeline.copyWith(tracks: tracks),
       recordHistory: recordHistory,
+      gestureUpdate: _isTimelineGestureEditing,
     );
     return true;
   }
@@ -564,6 +593,7 @@ class EditorNotifier extends StateNotifier<EditorState> {
             .toList(),
       ),
       recordHistory: recordHistory,
+      gestureUpdate: _isTimelineGestureEditing,
     );
     return true;
   }
@@ -630,6 +660,7 @@ class EditorNotifier extends StateNotifier<EditorState> {
         setTimeline(
           state.timeline.copyWith(projectEffectStack: updated),
           recordHistory: recordHistory,
+          gestureUpdate: _isTimelineGestureEditing,
         );
         return true;
       case EditorEffectScope.clip:
@@ -682,6 +713,7 @@ class EditorNotifier extends StateNotifier<EditorState> {
         setTimeline(
           state.timeline.copyWith(effectContainers: containers),
           recordHistory: recordHistory,
+          gestureUpdate: _isTimelineGestureEditing,
         );
         return true;
     }
@@ -1274,6 +1306,7 @@ class EditorNotifier extends StateNotifier<EditorState> {
             .toList(),
       ),
       recordHistory: recordHistory,
+      gestureUpdate: _isTimelineGestureEditing,
     );
     return true;
   }
@@ -1900,7 +1933,8 @@ class EditorNotifier extends StateNotifier<EditorState> {
   bool reorderTrackTo(String trackId, String targetTrackId) {
     final next = state.timeline.reorderTrackTo(trackId, targetTrackId);
     if (identical(next, state.timeline)) return false;
-    setTimeline(next);
+    // Drag-to-reorder publishes every hover step inside one gesture.
+    setTimeline(next, gestureUpdate: _isTimelineGestureEditing);
     return true;
   }
 
@@ -1944,6 +1978,7 @@ class EditorNotifier extends StateNotifier<EditorState> {
   }
 
   void _pushUndoSnapshot() {
+    if (_batchedEditDepth == 0) endTimelineGestureEdit();
     final sequence = _historyClock.recordAction();
     _undoStack.add(
       _captureSnapshot(sequence: sequence, branch: _historyClock.branch),
@@ -2038,6 +2073,7 @@ class EditorNotifier extends StateNotifier<EditorState> {
             globalStyle: subtitles.globalStyle,
           );
     if (!matchesTimeline) {
+      endTimelineGestureEdit();
       nextTimeline = nextTimeline.withoutTrackOverlaps();
       final repairedEntries = nextTimeline.subtitleEntries;
       final repairedById = {

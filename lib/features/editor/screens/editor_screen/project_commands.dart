@@ -12,16 +12,12 @@ extension _EditorProjectCommands on _EditorScreenState {
         .where((clip) => clip.startTime < position && clip.endTime > position)
         .map((clip) => clip.id)
         .toList();
-    final notifier = ref.read(editorProvider.notifier);
-    notifier.beginTimelineGestureEdit();
-    try {
+    ref.read(editorProvider.notifier).runAsSingleEdit(() {
       for (final id in ids) {
         final live = _clipById(id, ref.read(editorProvider));
         if (live != null) _splitClipAtPlayhead(live);
       }
-    } finally {
-      notifier.endTimelineGestureEdit();
-    }
+    });
     if (ids.isEmpty) {
       SnackBarHelper.showInfo(context, 'No clips cross the playhead.');
     }

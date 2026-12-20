@@ -25,6 +25,7 @@ void main() {
     notifier.setTimeline(
       original.copyWith(canvasSettings: const CanvasSettings(showGrid: true)),
       recordHistory: false,
+      gestureUpdate: true,
     );
 
     expect(container.read(editorProvider).editRevision, 0);
@@ -79,6 +80,7 @@ void main() {
         canvasSettings: CanvasSettings(backgroundColor: Color(0xFF123456)),
       ),
       recordHistory: false,
+      gestureUpdate: true,
     );
     expect(container.read(editorProvider).canRedo, isFalse);
     notifier.cancelTimelineGestureEdit();
@@ -109,6 +111,7 @@ void main() {
     notifier.setTimeline(
       const EditorTimeline(canvasSettings: CanvasSettings(showGrid: true)),
       recordHistory: false,
+      gestureUpdate: true,
     );
     notifier.endTimelineGestureEdit();
     notifier.endTimelineGestureEdit();
@@ -118,6 +121,82 @@ void main() {
       container.read(editorProvider).timeline.canvasSettings.showGrid,
       isFalse,
     );
+    expect(container.read(editorProvider).canUndo, isFalse);
+  });
+
+  test('batched commands record one undo step without ending early', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notifier = container.read(editorProvider.notifier);
+    notifier.loadProject(
+      videoPath: 'source.mp4',
+      projectId: 'project',
+      projectName: 'Project',
+    );
+
+    notifier.runAsSingleEdit(() {
+      // Ordinary (non-gesture) writes, as a split command publishes them.
+      notifier.setTimeline(
+        const EditorTimeline(canvasSettings: CanvasSettings(showGrid: true)),
+      );
+      expect(container.read(editorProvider).isTimelineGestureEditing, isTrue);
+      notifier.setTimeline(
+        const EditorTimeline(
+          canvasSettings: CanvasSettings(
+            showGrid: true,
+            backgroundColor: Color(0xFF123456),
+          ),
+        ),
+      );
+    });
+
+    expect(container.read(editorProvider).isTimelineGestureEditing, isFalse);
+    expect(
+      container.read(editorProvider).timeline.canvasSettings.backgroundColor,
+      const Color(0xFF123456),
+    );
+    notifier.undo();
+    final restored = container.read(editorProvider).timeline.canvasSettings;
+    expect(restored.showGrid, isFalse);
+    expect(restored.backgroundColor, Colors.black);
+    expect(container.read(editorProvider).canUndo, isFalse);
+  });
+
+  test('drag-reordering tracks stays inside its gesture', () {
+    TimelineTrack text(String id) => TimelineTrack(
+      id: id,
+      name: id,
+      type: TimelineTrackType.text,
+      section: TimelineTrackSection.textSubtitle,
+    );
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notifier = container.read(editorProvider.notifier);
+    notifier.loadProject(
+      videoPath: 'source.mp4',
+      projectId: 'project',
+      projectName: 'Project',
+      timeline: EditorTimeline(tracks: [text('a'), text('b'), text('c')]),
+    );
+    List<String> order() => container
+        .read(editorProvider)
+        .timeline
+        .tracks
+        .map((track) => track.id)
+        .where((id) => ['a', 'b', 'c'].contains(id))
+        .toList();
+    final before = order();
+
+    notifier.beginTimelineGestureEdit();
+    notifier.reorderTrackTo(before.first, before[1]);
+    expect(container.read(editorProvider).isTimelineGestureEditing, isTrue);
+    notifier.reorderTrackTo(before.first, before.last);
+    expect(container.read(editorProvider).isTimelineGestureEditing, isTrue);
+    notifier.endTimelineGestureEdit();
+
+    expect(order(), isNot(before));
+    notifier.undo();
+    expect(order(), before);
     expect(container.read(editorProvider).canUndo, isFalse);
   });
 

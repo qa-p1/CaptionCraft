@@ -21,7 +21,11 @@ extension _EditorTextClips on _EditorScreenState {
     if (isNew && insertionTimeline != null) {
       editorNotifier.beginTimelineGestureEdit();
       gestureOpen = true;
-      editorNotifier.setTimeline(insertionTimeline, recordHistory: false);
+      editorNotifier.setTimeline(
+        insertionTimeline,
+        recordHistory: false,
+        gestureUpdate: true,
+      );
       editorNotifier.selectTrack(originalClip.trackId);
       editorNotifier.selectClip(originalClip.id);
     }

@@ -1495,7 +1495,7 @@ void main() {
     expect(find.byKey(mediaKey), findsOneWidget);
   });
 
-  testWidgets('region blur paints clean and clipped filtered media copies', (
+  testWidgets('region blur preserves one media owner while proxy renders', (
     tester,
   ) async {
     const mediaKey = ValueKey('region-blur-media');
@@ -1514,10 +1514,9 @@ void main() {
       ),
     );
 
-    expect(find.byType(ImageFiltered), findsOneWidget);
+    expect(find.byType(ImageFiltered), findsNothing);
     expect(find.byType(BackdropFilter), findsNothing);
-    expect(find.byType(ClipRect), findsOneWidget);
-    expect(find.byKey(mediaKey), findsNWidgets(2));
+    expect(find.byKey(mediaKey), findsOneWidget);
   });
 
   testWidgets('timeline blur wraps the composed base and overlay canvas', (

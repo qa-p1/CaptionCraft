@@ -42,7 +42,12 @@ class AppPanel extends StatelessWidget {
               ]
             : null,
       ),
-      child: Padding(padding: padding, child: child),
+      child: Material(
+        type: MaterialType.transparency,
+        borderRadius: BorderRadius.circular(radius),
+        textStyle: DefaultTextStyle.of(context).style,
+        child: Padding(padding: padding, child: child),
+      ),
     );
   }
 }
@@ -81,7 +86,11 @@ class AppSheetSurface extends StatelessWidget {
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.vertical(top: Radius.circular(radius)),
-          child: child,
+          child: Material(
+            type: MaterialType.transparency,
+            textStyle: DefaultTextStyle.of(context).style,
+            child: child,
+          ),
         ),
       ),
     );

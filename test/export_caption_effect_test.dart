@@ -377,9 +377,11 @@ void main() {
       expect(graph, contains('gte(t,1.000000)*lt(t,2.500000)'));
       expect(graph, contains('effectBlurRegion'));
       expect(graph, contains('colorchannelmixer=rr='));
-      expect(graph, contains("fontsdir='C\\:/tmp/caption fonts'"));
+      expect(graph, contains(r'fontsdir=C\\:/tmp/caption\\ fonts'));
       expect(graph.indexOf('timelineEffect'), lessThan(graph.indexOf('ass=')));
-      expect(RegExp(r'fps=30').allMatches(graph), hasLength(1));
+      // Source frames are normalized before effect automation, then the final
+      // composition retains its output frame-rate contract.
+      expect(RegExp(r'fps=30').allMatches(graph), hasLength(2));
       expect(arguments, isNot(contains('-r')));
     });
   });

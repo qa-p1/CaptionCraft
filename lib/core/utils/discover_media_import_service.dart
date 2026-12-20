@@ -188,6 +188,10 @@ class FfmpegDiscoverMediaImportBackend implements DiscoverMediaImportBackend {
     };
 
     try {
+      // A job cancelled before it started never launches its media work.
+      if (_cancelledJobs.contains(jobId)) {
+        throw const DiscoverMediaImportCancelledException();
+      }
       final session = await FFmpegKit.executeWithArgumentsAsync(
         arguments,
         (completedSession) {
