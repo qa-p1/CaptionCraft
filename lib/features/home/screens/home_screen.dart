@@ -1558,18 +1558,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           : () => _openEditor(latest),
     );
     if (width >= 760) {
-      return IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(child: newProject),
-            const SizedBox(width: 14),
-            Expanded(child: resume),
-          ],
+      return _EntranceReveal(
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: newProject),
+              const SizedBox(width: 14),
+              Expanded(child: resume),
+            ],
+          ),
         ),
       );
     }
-    return Column(children: [newProject, const SizedBox(height: 12), resume]);
+    return _EntranceReveal(
+      child: Column(children: [newProject, const SizedBox(height: 12), resume]),
+    );
   }
 
   Widget _buildLibraryHeader() {
@@ -2513,6 +2517,32 @@ class _MarqueeTimelinePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// The one orchestrated moment on Home: the create row rises into place when
+/// the studio opens. Skipped when the platform asks for reduced motion.
+class _EntranceReveal extends StatelessWidget {
+  const _EntranceReveal({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) return child;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: AppMotion.emphasized,
+      curve: AppMotion.emphasizedCurve,
+      child: child,
+      builder: (context, value, child) => Opacity(
+        opacity: value,
+        child: Transform.translate(
+          offset: Offset(0, 14 * (1 - value)),
+          child: child,
+        ),
+      ),
+    );
+  }
 }
 
 /// Lifts a surface a few pixels under the pointer so desktop cards answer
