@@ -180,8 +180,9 @@ jobs:
         run: flutter analyze
 
       - name: Run desktop regression tests
+        id: desktop_tests
         run: >-
-          flutter test
+          flutter test --file-reporter json:test-results.json
           test/app_startup_failure_test.dart
           test/editor_shortcuts_test.dart
           test/export_dialog_platform_test.dart
@@ -191,6 +192,28 @@ jobs:
           test/api_settings_screen_test.dart
           test/runtime_api_keys_test.dart
           test/release_service_config_test.dart
+
+      - name: Annotate failed tests
+        if: ${{ failure() && steps.desktop_tests.outcome == 'failure' }}
+        shell: python
+        run: |
+          import json
+          names, errors = {}, {}
+          with open('test-results.json', encoding='utf-8') as f:
+              for line in f:
+                  try:
+                      event = json.loads(line)
+                  except ValueError:
+                      continue
+                  kind = event.get('type')
+                  if kind == 'testStart':
+                      names[event['test']['id']] = event['test'].get('name', '?')
+                  elif kind == 'error':
+                      errors.setdefault(event['testID'], event.get('error', ''))
+          for test_id, error in errors.items():
+              first = ' '.join(str(error).split())[:600]
+              name = names.get(test_id, str(test_id)).replace('::', ':')
+              print(f'::error title=Failed test::{name} -- {first}')
 
       - name: Build Windows release
         shell: pwsh
