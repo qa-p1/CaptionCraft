@@ -306,8 +306,15 @@ class EditorNotifier extends StateNotifier<EditorState> {
       ..sort((a, b) => a.startTime.compareTo(b.startTime));
     final selectedEntryId = subtitleState.selectedEntryId;
     final normalizedTimeline = timeline.withoutTrackOverlaps();
+    // Inside [runAsSingleEdit] the batch's baseline is the undo step, so
+    // several splits (or other caption-aware commands) undo together.
+    final batched = _batchedEditDepth > 0 && _isTimelineGestureEditing;
 
-    _pushUndoSnapshot();
+    if (batched) {
+      _timelineChangedDuringGesture = true;
+    } else {
+      _pushUndoSnapshot();
+    }
     _restoreEditorSubtitleState(
       entries: sortedEntries,
       globalStyle: subtitleState.globalStyle,
@@ -325,8 +332,8 @@ class EditorNotifier extends StateNotifier<EditorState> {
       timeline: normalizedTimeline,
       canUndo: canUndo,
       canRedo: canRedo,
-      isTimelineGestureEditing: false,
-      editRevision: state.editRevision + 1,
+      isTimelineGestureEditing: batched,
+      editRevision: batched ? state.editRevision : state.editRevision + 1,
     );
   }
 

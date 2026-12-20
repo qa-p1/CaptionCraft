@@ -291,6 +291,10 @@ final class AudioSync {
   }
 
   /// In-place iterative radix-2 FFT; [re] and [im] lengths are a power of 2.
+  /// Shared with beat detection.
+  static void fft(Float64List re, Float64List im, {bool inverse = false}) =>
+      _fft(re, im, inverse: inverse);
+
   static void _fft(Float64List re, Float64List im, {required bool inverse}) {
     final n = re.length;
     for (var i = 1, j = 0; i < n; i++) {

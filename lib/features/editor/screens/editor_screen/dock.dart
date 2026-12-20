@@ -301,6 +301,7 @@ extension _EditorDock on _EditorScreenState {
         _audioDockActions(clip, capabilities)
             .where(
               (a) =>
+                  a.label == 'Beats' ||
                   a.label == 'Mixer' ||
                   a.label == 'Audio FX' ||
                   a.label == 'Denoise' ||

@@ -758,6 +758,16 @@ extension _EditorDockTools on _EditorScreenState {
             : null,
       ),
       _ActionSpec(
+        key: const ValueKey('dock_tool_beats'),
+        group: 'Edit',
+        label: 'Beats',
+        tooltip: 'Find the beat: add beat markers or cut clips to the music',
+        icon: Icons.music_note_rounded,
+        onTap: audio && !audioClip.isReversed && !audioClip.freezeFrame
+            ? _openBeatDetection
+            : null,
+      ),
+      _ActionSpec(
         group: 'Mix',
         label: 'Mixer',
         tooltip: 'Volume, pan, fades and normalization',
