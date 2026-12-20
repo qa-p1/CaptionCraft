@@ -118,26 +118,35 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Linux local mode reaches the project library', (tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    await tester.binding.setSurfaceSize(const Size(1024, 640));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(
-      const ProviderScope(
-        child: CaptionCraftApp(launchMode: CaptionCraftLaunchMode.localDesktop),
-      ),
-    );
-    for (var attempt = 0; attempt < 40; attempt++) {
-      await tester.pump(const Duration(milliseconds: 50));
-      if (find.text('LINUX · LOCAL ONLY').evaluate().isNotEmpty) break;
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+  // Pretending to be Linux on another host runs Linux-only plugins (the
+  // D-Bus portal probe, XDG paths) that do not exist there, so this check
+  // only runs on Linux hosts; Windows CI covers its own local mode above.
+  testWidgets(
+    'Linux local mode reaches the project library',
+    skip: !Platform.isLinux,
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      await tester.binding.setSurfaceSize(const Size(1024, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        const ProviderScope(
+          child: CaptionCraftApp(
+            launchMode: CaptionCraftLaunchMode.localDesktop,
+          ),
+        ),
       );
-    }
-    expect(find.text('Local creator'), findsOneWidget);
-    expect(find.text('LINUX · LOCAL ONLY'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    debugDefaultTargetPlatformOverride = null;
-  });
+      for (var attempt = 0; attempt < 40; attempt++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        if (find.text('LINUX · LOCAL ONLY').evaluate().isNotEmpty) break;
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+      }
+      expect(find.text('Local creator'), findsOneWidget);
+      expect(find.text('LINUX · LOCAL ONLY'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      debugDefaultTargetPlatformOverride = null;
+    },
+  );
 }
