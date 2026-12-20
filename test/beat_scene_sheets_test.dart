@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:caption_craft/core/theme/app_theme.dart';
 import 'package:caption_craft/core/utils/beat_detection_service.dart';
+import 'package:caption_craft/core/utils/scene_detection_service.dart';
 import 'package:caption_craft/features/editor/models/timeline_models.dart';
 import 'package:caption_craft/features/editor/widgets/beat_detection_sheet.dart';
+import 'package:caption_craft/features/editor/widgets/scene_split_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -17,6 +19,16 @@ final song = TimelineClip(
   startTime: s(2),
   endTime: s(12),
   sourceDuration: s(10),
+);
+
+final holiday = TimelineClip(
+  id: 'holiday',
+  trackId: 'base',
+  type: TimelineTrackType.video,
+  label: 'Holiday',
+  startTime: s(0),
+  endTime: s(20),
+  sourceDuration: s(20),
 );
 
 /// 120 BPM from 0.5 s to 9.5 s of source time; phase 1 is the downbeat.
@@ -220,6 +232,115 @@ void main() {
       pending.complete(analysis);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('SceneSplitSheet', () {
+    testWidgets('finds scenes at the chosen sensitivity, seeks and splits', (
+      tester,
+    ) async {
+      final asked = <SceneSensitivity>[];
+      final seeks = <Duration>[];
+      List<Duration>? splitAt;
+      SceneSplitOutcome? outcome;
+      await pumpSheet<SceneSplitOutcome>(
+        tester,
+        SceneSplitSheet(
+          clip: holiday,
+          detect: (sensitivity) async {
+            asked.add(sensitivity);
+            return [s(4.25), s(9.5)];
+          },
+          onSplit: (cuts) {
+            splitAt = cuts;
+            return null;
+          },
+          onSeek: seeks.add,
+        ),
+        (value) => outcome = value,
+      );
+      final split = tester.widget<FilledButton>(
+        find.byKey(const ValueKey('scene_split')),
+      );
+      expect(split.onPressed, isNull);
+
+      await tapKey(tester, 'scene_sensitivity_strict');
+      await tapKey(tester, 'scene_find');
+      expect(asked, [SceneSensitivity.strict]);
+      expect(find.text('0:04.25'), findsOneWidget);
+      expect(find.text('0:09.50'), findsOneWidget);
+      expect(find.text('Split into 3 clips'), findsOneWidget);
+
+      await tapKey(tester, 'scene_cut_1');
+      expect(seeks, [s(9.5)]);
+
+      await tapKey(tester, 'scene_split');
+      expect(splitAt, [s(4.25), s(9.5)]);
+      expect(outcome?.clips, 3);
+    });
+
+    testWidgets('changing sensitivity clears old results', (tester) async {
+      await pumpSheet<SceneSplitOutcome>(
+        tester,
+        SceneSplitSheet(
+          clip: holiday,
+          detect: (_) async => [s(5)],
+          onSplit: (_) => null,
+        ),
+        (_) {},
+      );
+      await tapKey(tester, 'scene_find');
+      expect(find.text('Split into 2 clips'), findsOneWidget);
+      await tapKey(tester, 'scene_sensitivity_sensitive');
+      expect(find.text('0:05.00'), findsNothing);
+      expect(
+        tester
+            .widget<FilledButton>(find.byKey(const ValueKey('scene_split')))
+            .onPressed,
+        isNull,
+      );
+    });
+
+    testWidgets('no scenes and errors are readable', (tester) async {
+      var calls = 0;
+      await pumpSheet<SceneSplitOutcome>(
+        tester,
+        SceneSplitSheet(
+          clip: holiday,
+          detect: (_) async {
+            calls++;
+            if (calls == 1) return const [];
+            throw const SceneDetectionException(
+              "Could not read this clip's "
+              'video.',
+            );
+          },
+          onSplit: (_) => 'should not split',
+        ),
+        (_) {},
+      );
+      await tapKey(tester, 'scene_find');
+      expect(find.textContaining('No scene changes'), findsOneWidget);
+      await tapKey(tester, 'scene_find');
+      expect(find.text("Could not read this clip's video."), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a failed split stays open with the reason', (tester) async {
+      var closed = false;
+      await pumpSheet<SceneSplitOutcome>(
+        tester,
+        SceneSplitSheet(
+          clip: holiday,
+          detect: (_) async => [s(5)],
+          onSplit: (_) => 'Unlock the track to split this clip',
+        ),
+        (_) => closed = true,
+      );
+      await tapKey(tester, 'scene_find');
+      await tapKey(tester, 'scene_split');
+      expect(closed, isFalse);
+      expect(find.text('Unlock the track to split this clip'), findsOneWidget);
     });
   });
 }

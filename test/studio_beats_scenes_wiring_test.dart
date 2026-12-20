@@ -6,6 +6,7 @@ import 'package:caption_craft/features/editor/models/timeline_models.dart';
 import 'package:caption_craft/features/editor/providers/editor_provider.dart';
 import 'package:caption_craft/features/editor/screens/editor_screen.dart';
 import 'package:caption_craft/features/editor/widgets/beat_detection_sheet.dart';
+import 'package:caption_craft/features/editor/widgets/scene_split_sheet.dart';
 import 'package:caption_craft/shared/models/project_model.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -215,6 +216,62 @@ void main() {
     );
     expect(find.byType(BeatDetectionSheet), findsNothing);
     expect(find.text('The audio source is unavailable.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await _closeEditor(tester);
+  });
+
+  testWidgets('Scenes in the Timing tools opens the scene sheet and reports '
+      'an unreadable file without crashing', (tester) async {
+    final container = await _pumpEditor(tester, filesExist: true);
+    container.read(editorProvider.notifier).selectClip('clip');
+    await tester.pumpAndSettle();
+
+    await _tapKey(tester, 'dock_primary_timing');
+    final tool = find.byKey(const ValueKey('dock_tool_split_scenes'));
+    await tester.ensureVisible(tool);
+    await tester.pumpAndSettle();
+    await tester.tap(tool);
+    await tester.pump();
+    await _settleIo(
+      tester,
+      () => find.byType(SceneSplitSheet).evaluate().isNotEmpty,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(SceneSplitSheet), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('scene_find')));
+    await tester.pump();
+    await _settleIo(
+      tester,
+      () => find.byKey(const ValueKey('scene_error')).evaluate().isNotEmpty,
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Could not read'), findsOneWidget);
+    // Nothing was split.
+    expect(
+      container
+          .read(editorProvider)
+          .timeline
+          .tracks
+          .firstWhere((track) => track.id == 'video-track')
+          .clips,
+      hasLength(1),
+    );
+    expect(tester.takeException(), isNull);
+    await _closeEditor(tester);
+  });
+
+  testWidgets('Scenes is off for an audio clip', (tester) async {
+    final container = await _pumpEditor(tester, filesExist: true);
+    container.read(editorProvider.notifier).selectClip('song');
+    await tester.pumpAndSettle();
+    await _tapKey(tester, 'dock_primary_timing');
+    final tool = find.byKey(const ValueKey('dock_tool_split_scenes'));
+    await tester.ensureVisible(tool);
+    await tester.pumpAndSettle();
+    await tester.tap(tool);
+    await tester.pumpAndSettle();
+    expect(find.byType(SceneSplitSheet), findsNothing);
     expect(tester.takeException(), isNull);
     await _closeEditor(tester);
   });

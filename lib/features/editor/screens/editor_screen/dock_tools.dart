@@ -237,6 +237,20 @@ extension _EditorDockTools on _EditorScreenState {
             : null,
       ),
       _ActionSpec(
+        key: const ValueKey('dock_tool_split_scenes'),
+        group: 'Timing',
+        label: 'Scenes',
+        tooltip: 'Find the scene changes and split this clip at each one',
+        icon: Icons.movie_filter_rounded,
+        onTap:
+            editable &&
+                clip.type == TimelineTrackType.video &&
+                !clip.isReversed &&
+                !clip.freezeFrame
+            ? _openSceneSplit
+            : null,
+      ),
+      _ActionSpec(
         group: 'Timing',
         label: 'Split',
         tooltip: 'Split the selected clip at the playhead',

@@ -452,6 +452,45 @@ void main() {
       expect(container.read(editorProvider).canUndo, isFalse);
     });
 
+    test('splitting a clip at its scenes takes its separated audio along '
+        'and undoes in one step', () {
+      final h = harness(fixture());
+      final clip = find(h.container.read(editorProvider).timeline, 'a')!;
+      final points = TimelineBeatSceneEdits.splitPointsFor(clip, [
+        s(1.5),
+        s(4.25),
+      ], minimumPiece: TimelineBeatSceneEdits.minimumPiece(30));
+      final done = TimelineBeatSceneEdits.applySplits(
+        {clip.id: points},
+        editor: h.editor,
+        controller: h.controller,
+      );
+      expect(done, 2);
+      final timeline = h.container.read(editorProvider).timeline;
+      final pieces = clipsOn(timeline, 'base').where((c) => c.endTime <= s(6));
+      expect(pieces.map((c) => (c.startTime, c.endTime)), [
+        (s(0), s(1.5)),
+        (s(1.5), s(4.25)),
+        (s(4.25), s(6)),
+      ]);
+      final audio = clipsOn(timeline, 'a-audio-track');
+      expect(audio.map((c) => (c.startTime, c.endTime)), [
+        (s(0), s(1.5)),
+        (s(1.5), s(4.25)),
+        (s(4.25), s(6)),
+      ]);
+      // Each audio piece stays linked to its own video piece.
+      for (final piece in audio.skip(1)) {
+        expect(pieces.map((c) => c.id), contains(piece.separatedFromClipId));
+      }
+      h.editor.undo();
+      expect(
+        clipsOn(h.container.read(editorProvider).timeline, 'base'),
+        hasLength(3),
+      );
+      expect(h.container.read(editorProvider).canUndo, isFalse);
+    });
+
     test('an empty plan changes nothing and records no history', () {
       final h = harness(fixture());
       final done = TimelineBeatSceneEdits.applySplits(

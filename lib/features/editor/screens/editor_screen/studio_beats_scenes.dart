@@ -1,7 +1,8 @@
 part of '../editor_screen.dart';
 
-/// Studio tools: find the beat of the music and cut to it. Opens a sheet and
-/// applies one undoable edit.
+/// Studio tools: find the beat of the music and cut to it, and split a video
+/// clip at its scene changes. Each opens a sheet and applies one undoable
+/// edit.
 extension _EditorStudioBeatsScenes on _EditorScreenState {
   /// Detects the beats of the selected music (or video with sound). Adds
   /// beat markers over the clip, or cuts the selected video and image
@@ -112,5 +113,80 @@ extension _EditorStudioBeatsScenes on _EditorScreenState {
             '${lockedClips > 0 ? ' · $lockedClips on locked tracks left alone' : ''}',
     };
     SnackBarHelper.showSuccess(context, message);
+  }
+
+  /// Finds the scene changes inside the selected video clip and splits it
+  /// into one clip per scene, as one undoable edit.
+  Future<void> _openSceneSplit() async {
+    final editorState = ref.read(editorProvider);
+    final clip = _selectedClipFromState(editorState);
+    if (clip == null) {
+      SnackBarHelper.showError(context, 'Select a video clip first.');
+      return;
+    }
+    final reason = SceneDetectionService.unsupportedReason(clip);
+    if (reason != null) {
+      SnackBarHelper.showError(context, reason);
+      return;
+    }
+    if (_trackForClip(clip, editorState)?.isLocked ?? true) {
+      SnackBarHelper.showError(context, 'Unlock the track to split this clip');
+      return;
+    }
+    ref
+        .read(playbackProvider.notifier)
+        .requestTransport(PlaybackTransportCommand.pause);
+    final sourcePath = await _existingAudioSourcePath(clip, editorState);
+    if (!mounted) return;
+    if (sourcePath == null) {
+      SnackBarHelper.showError(context, 'The video source is unavailable.');
+      return;
+    }
+    final outcome = await showModalBottomSheet<SceneSplitOutcome>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.3),
+      builder: (_) => SceneSplitSheet(
+        clip: clip,
+        detect: (sensitivity) => SceneDetectionService.detect(
+          clip: clip,
+          sourcePath: sourcePath,
+          sensitivity: sensitivity,
+        ),
+        onSeek: (position) =>
+            ref.read(playbackProvider.notifier).requestSeek(position),
+        onSplit: (cuts) {
+          final live = ref.read(editorProvider);
+          final liveClip = _clipById(clip.id, live);
+          if (liveClip == null) {
+            return 'The clip is no longer on the timeline.';
+          }
+          if (liveClip.startTime != clip.startTime ||
+              liveClip.endTime != clip.endTime ||
+              liveClip.sourceStartTime != clip.sourceStartTime) {
+            return 'The clip changed. Find scenes again.';
+          }
+          final points = TimelineBeatSceneEdits.splitPointsFor(
+            liveClip,
+            cuts,
+            minimumPiece: TimelineBeatSceneEdits.minimumPiece(
+              live.timeline.workspaceSettings.frameRate,
+            ),
+          );
+          if (points.isEmpty) {
+            return 'Those scene changes are too close to the clip edges.';
+          }
+          final done = TimelineBeatSceneEdits.applySplits(
+            {liveClip.id: points},
+            editor: ref.read(editorProvider.notifier),
+            controller: _timelineCommandController,
+          );
+          return done == 0 ? 'Nothing was split.' : null;
+        },
+      ),
+    );
+    if (!mounted || outcome == null) return;
+    SnackBarHelper.showSuccess(context, 'Split into ${outcome.clips} scenes');
   }
 }
