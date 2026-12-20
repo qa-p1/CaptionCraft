@@ -107,6 +107,15 @@ void main() {
     expect(find.text('Cut 1 word (0:00.4)'), findsOneWidget);
   });
 
+  testWidgets('fits a narrow phone without overflow', (tester) async {
+    await open(tester);
+    tester.view.physicalSize = const Size(320, 800);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('transcript_word_1')));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('select fillers picks um and uh', (tester) async {
     await open(tester);
     await tester.tap(find.byKey(const ValueKey('transcript_select_fillers')));

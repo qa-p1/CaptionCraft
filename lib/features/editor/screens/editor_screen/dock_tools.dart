@@ -1074,6 +1074,14 @@ extension _EditorDockTools on _EditorScreenState {
             : null,
       ),
       _ActionSpec(
+        key: const ValueKey('dock_tool_sync_audio'),
+        group: 'Selection',
+        label: 'Sync audio',
+        tooltip: 'Line up the selected clips by their sound (multicam)',
+        icon: Icons.graphic_eq_rounded,
+        onTap: selectedClips.length >= 2 ? _openSyncByAudio : null,
+      ),
+      _ActionSpec(
         group: 'Selection',
         label: 'Split All',
         tooltip: 'Split every clip crossing the playhead',

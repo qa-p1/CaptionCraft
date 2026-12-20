@@ -9,6 +9,7 @@ import '../models/timeline_models.dart';
 import '../models/word_timing.dart';
 import '../providers/editor_provider.dart';
 import '../providers/subtitle_provider.dart';
+import 'timeline_audio_sync.dart';
 import 'timeline_keyframe_editing.dart';
 import 'timeline_range_removal.dart';
 import 'timeline_ripple.dart';
@@ -359,6 +360,40 @@ class TimelineEditorController extends ChangeNotifier {
     }
     editor.clearClipSelection();
     subtitles.selectEntry(null);
+    notifyListeners();
+    return result;
+  }
+
+  /// Moves clips (with their linked media, captions and groups) to the
+  /// given starts as one undo step. Used by Sync by audio.
+  TimelineAudioSyncResult applyAudioSync(
+    Map<String, Duration> starts, {
+    String? referenceId,
+  }) {
+    final result = TimelineAudioSync.apply(
+      timeline: _editorState.timeline,
+      entries: _subtitleState.entries,
+      starts: starts,
+      referenceId: referenceId,
+    );
+    if (!result.succeeded) {
+      _feedback(result.error!);
+      return result;
+    }
+    if (result.movedClipIds.isEmpty) return result;
+    final movesCaptions = result.timeline!.tracks.any(
+      (track) =>
+          track.type == TimelineTrackType.subtitle &&
+          track.clips.any((clip) => result.movedClipIds.contains(clip.id)),
+    );
+    if (!_commit(
+      result.timeline!,
+      entries: movesCaptions ? result.entries : null,
+    )) {
+      return const TimelineAudioSyncResult.failure(
+        'That sync would overlap another clip in the same track.',
+      );
+    }
     notifyListeners();
     return result;
   }
