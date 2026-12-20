@@ -1,0 +1,60 @@
+# serious_python bundles this flat directory as the embedded interpreter's
+# site-packages. It only holds a marker module; application packages load from
+# the bundled media_runtime.zip asset (see docs/media-runtime.md). A flat
+# directory selects the plugin's macOS sync path; the iOS Podfile points at the
+# per-architecture tree under tools/media_runtime instead.
+ENV['SERIOUS_PYTHON_SITE_PACKAGES'] ||= File.expand_path('python_site_packages', __dir__)
+
+# gal (macOS 11.0) is the strictest plugin; keep this in step with
+# MACOSX_DEPLOYMENT_TARGET in Runner.xcodeproj.
+platform :osx, '11.0'
+
+# CocoaPods analytics sends network stats synchronously affecting flutter build latency.
+ENV['COCOAPODS_DISABLE_STATS'] = 'true'
+
+project 'Runner', {
+  'Debug' => :debug,
+  'Profile' => :release,
+  'Release' => :release,
+}
+
+def flutter_root
+  generated_xcode_build_settings_path = File.expand_path(File.join('..', 'Flutter', 'ephemeral', 'Flutter-Generated.xcconfig'), __FILE__)
+  unless File.exist?(generated_xcode_build_settings_path)
+    raise "#{generated_xcode_build_settings_path} must exist. If you're running pod install manually, make sure \"flutter pub get\" is executed first"
+  end
+
+  File.foreach(generated_xcode_build_settings_path) do |line|
+    matches = line.match(/FLUTTER_ROOT\=(.*)/)
+    return matches[1].strip if matches
+  end
+  raise "FLUTTER_ROOT not found in #{generated_xcode_build_settings_path}. Try deleting Flutter-Generated.xcconfig, then run \"flutter pub get\""
+end
+
+require File.expand_path(File.join('packages', 'flutter_tools', 'bin', 'podhelper'), flutter_root)
+
+flutter_macos_podfile_setup
+
+target 'Runner' do
+  use_frameworks!
+
+  flutter_install_all_macos_pods File.dirname(File.realpath(__FILE__))
+  target 'RunnerTests' do
+    inherit! :search_paths
+  end
+end
+
+post_install do |installer|
+  installer.pods_project.targets.each do |target|
+    flutter_additional_macos_build_settings(target)
+    # Raise pods that declare an older minimum (10.9-10.15) to the app's
+    # 11.0 so Xcode does not warn about unsupported deployment targets. Pods
+    # that already require something newer keep their own value.
+    target.build_configurations.each do |config|
+      current = config.build_settings['MACOSX_DEPLOYMENT_TARGET']
+      if current.nil? || Gem::Version.new(current) < Gem::Version.new('11.0')
+        config.build_settings['MACOSX_DEPLOYMENT_TARGET'] = '11.0'
+      end
+    end
+  end
+end
