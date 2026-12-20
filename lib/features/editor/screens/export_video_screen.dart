@@ -377,7 +377,15 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
         _galleryWarningText = null;
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Video added to your gallery.')),
+        SnackBar(
+          content: Text(
+            widget.settings.isStillFrame
+                ? 'Frame added to your gallery.'
+                : widget.settings.isGif
+                ? 'GIF added to your gallery.'
+                : 'Video added to your gallery.',
+          ),
+        ),
       );
     } catch (_) {
       if (!mounted) return;
@@ -767,8 +775,12 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Master delivered',
+                Text(
+                  widget.settings.isStillFrame
+                      ? 'Frame saved'
+                      : widget.settings.isAudioOnly
+                      ? 'Audio delivered'
+                      : 'Master delivered',
                   style: TextStyle(
                     color: kTextPrimary,
                     fontSize: 16,
