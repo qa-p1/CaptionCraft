@@ -9,12 +9,16 @@ on:
       - "release-readiness-*"
   pull_request:
   workflow_dispatch:
+  # Reused by release.yml, which builds every platform from one commit.
+  workflow_call:
 
 permissions:
   contents: read
 
+# github.workflow is the caller's name when release.yml calls this file, so
+# a release run never cancels (or is cancelled by) a standalone run.
 concurrency:
-  group: editor-validation-${{ github.ref }}
+  group: editor-validation-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

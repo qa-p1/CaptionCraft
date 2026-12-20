@@ -14,12 +14,16 @@ on:
       - "pubspec.lock"
       - ".github/workflows/build-linux-release.yml"
   workflow_dispatch:
+  # Reused by release.yml, which builds every platform from one commit.
+  workflow_call:
 
 permissions:
   contents: read
 
+# github.workflow is the caller's name when release.yml calls this file, so
+# a release run never cancels (or is cancelled by) a standalone run.
 concurrency:
-  group: linux-release-${{ github.ref }}
+  group: linux-release-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -118,7 +122,8 @@ jobs:
       - name: Smoke-test Linux executable startup
         run: |
           bundle="$(pwd)/build/linux/x64/release/bundle"
-          export HOME="$(mktemp -d)"
+          HOME="$(mktemp -d)"
+          export HOME
           xvfb-run -a -s "-screen 0 1360x860x24" bash -c '
             "'"$bundle"'/caption_craft" > startup.log 2>&1 &
             pid=$!

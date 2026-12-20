@@ -1,0 +1,264 @@
+name: Release
+
+# One commit, every platform, one draft pre-release.
+#
+# Push to a release/** branch (or run this by hand) to validate the commit,
+# build Android, iOS, Windows, Linux and macOS from it, and create the draft
+# pre-release "CaptionCraft vX.Y.Z" for the version in pubspec.yaml. The tag
+# vX.Y.Z is created on that commit only when the owner publishes the draft.
+# A rerun replaces the previous draft for the same version. Platforms whose
+# build failed are left out and listed at the top of the release notes.
+
+on:
+  push:
+    branches:
+      - "release/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate
+    uses: ./.github/workflows/editor-validation.yml
+
+  build-android:
+    name: Android
+    needs: validate
+    uses: ./.github/workflows/build-android-release.yml
+    secrets: inherit
+
+  build-ios:
+    name: iOS
+    needs: validate
+    uses: ./.github/workflows/build-ios-ipa.yml
+    secrets: inherit
+
+  build-windows:
+    name: Windows
+    needs: validate
+    uses: ./.github/workflows/build-windows-release.yml
+    secrets: inherit
+
+  build-linux:
+    name: Linux
+    needs: validate
+    uses: ./.github/workflows/build-linux-release.yml
+    secrets: inherit
+
+  build-macos:
+    name: macOS
+    needs: validate
+    uses: ./.github/workflows/build-macos-release.yml
+    secrets: inherit
+
+  publish:
+    name: Draft pre-release
+    needs:
+      - validate
+      - build-android
+      - build-ios
+      - build-windows
+      - build-linux
+      - build-macos
+    # Publish whatever built, as long as the commit passed validation and at
+    # least one platform produced its files.
+    if: >-
+      ${{ !cancelled() && needs.validate.result == 'success' && (
+        needs.build-android.result == 'success' ||
+        needs.build-ios.result == 'success' ||
+        needs.build-windows.result == 'success' ||
+        needs.build-linux.result == 'success' ||
+        needs.build-macos.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Resolve release identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          build_version="$(sed -nE 's/^[[:space:]]*version:[[:space:]]*([^[:space:]]+).*$/\1/p' pubspec.yaml)"
+          if [[ ! "$build_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+$ ]]; then
+            echo "::error::pubspec.yaml has an invalid release version: $build_version"
+            exit 1
+          fi
+          echo "CAPTIONCRAFT_BUILD_VERSION=$build_version" >> "$GITHUB_ENV"
+          echo "CAPTIONCRAFT_RELEASE_VERSION=v${build_version%%+*}" >> "$GITHUB_ENV"
+
+      - name: Download platform builds
+        # A platform whose build failed has no artifact; the next step
+        # reports it instead of failing here.
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: CaptionCraft-*
+          path: ${{ runner.temp }}/artifacts
+
+      - name: Collect release files
+        shell: bash
+        env:
+          ANDROID_RESULT: ${{ needs.build-android.result }}
+          IOS_RESULT: ${{ needs.build-ios.result }}
+          WINDOWS_RESULT: ${{ needs.build-windows.result }}
+          LINUX_RESULT: ${{ needs.build-linux.result }}
+          MACOS_RESULT: ${{ needs.build-macos.result }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          version="$CAPTIONCRAFT_RELEASE_VERSION"
+          artifacts="$RUNNER_TEMP/artifacts"
+          dist="$RUNNER_TEMP/dist"
+          mkdir -p "$artifacts" "$dist"
+          : > "$RUNNER_TEMP/missing-platforms.txt"
+          : > "$RUNNER_TEMP/included-platforms.txt"
+
+          # platform label | job result | release file patterns (from each
+          # build workflow's upload step).
+          collect() {
+            local label="$1" result="$2"
+            shift 2
+            local found=()
+            if [[ "$result" == success ]]; then
+              local pattern file
+              for pattern in "$@"; do
+                while IFS= read -r -d '' file; do
+                  found+=("$file")
+                done < <(find "$artifacts" -type f -name "$pattern" -print0)
+              done
+            fi
+            if (( ${#found[@]} == 0 )); then
+              echo "::warning::$label is missing from this release (build result: $result)."
+              echo "$label (build ${result:-not run})" >> "$RUNNER_TEMP/missing-platforms.txt"
+              return
+            fi
+            local file
+            for file in "${found[@]}"; do
+              if [[ ! -s "$file" ]]; then
+                echo "::error::$file is empty."
+                exit 1
+              fi
+              cp "$file" "$dist/"
+            done
+            echo "$label" >> "$RUNNER_TEMP/included-platforms.txt"
+          }
+
+          collect "Android" "$ANDROID_RESULT" \
+            "CaptionCraft-$version-Android-*.apk" "CaptionCraft-$version-Android.aab"
+          collect "iOS (unsigned)" "$IOS_RESULT" \
+            "CaptionCraft-$version-iOS-unsigned.ipa"
+          collect "Windows x64" "$WINDOWS_RESULT" \
+            "CaptionCraft-$version-Windows-x64.zip"
+          collect "Linux x64" "$LINUX_RESULT" \
+            "CaptionCraft-$version-Linux-x64.tar.gz"
+          collect "macOS (universal)" "$MACOS_RESULT" \
+            "CaptionCraft-$version-macOS-universal.zip"
+
+          files=("$dist"/*)
+          if (( ${#files[@]} == 0 )); then
+            echo "::error::No platform produced release files."
+            exit 1
+          fi
+          (
+            cd "$dist"
+            sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS"
+          )
+          mv "$RUNNER_TEMP/SHA256SUMS" "$dist/SHA256SUMS"
+          echo "Release files:"
+          cat "$dist/SHA256SUMS"
+          echo "CAPTIONCRAFT_DIST=$dist" >> "$GITHUB_ENV"
+
+      - name: Write release notes
+        shell: bash
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          version="$CAPTIONCRAFT_RELEASE_VERSION"
+          notes="$RUNNER_TEMP/release-notes.md"
+          {
+            if [[ -s "$RUNNER_TEMP/missing-platforms.txt" ]]; then
+              echo "> **Missing platforms:** these builds failed or were skipped in"
+              echo "> [this run]($RUN_URL) and are not attached:"
+              while IFS= read -r platform; do
+                echo "> - $platform"
+              done < "$RUNNER_TEMP/missing-platforms.txt"
+              echo
+            fi
+            if [[ -f "docs/releases/$version.md" ]]; then
+              cat "docs/releases/$version.md"
+            else
+              echo "# CaptionCraft $version"
+              echo
+              echo "Build **$CAPTIONCRAFT_BUILD_VERSION**. No docs/releases/$version.md was found for this version."
+            fi
+            echo
+            echo "---"
+            echo
+            echo "Built by [GitHub Actions run $GITHUB_RUN_ID]($RUN_URL) from commit \`$GITHUB_SHA\`."
+            echo "Included: $(paste -sd ',' "$RUNNER_TEMP/included-platforms.txt" | sed 's/,/, /g')."
+            echo "Verify downloads against \`SHA256SUMS\`."
+          } > "$notes"
+          cat "$notes"
+          echo "CAPTIONCRAFT_NOTES=$notes" >> "$GITHUB_ENV"
+
+      - name: Replace draft pre-release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$CAPTIONCRAFT_RELEASE_VERSION"
+
+          # A published release for this version is never touched: bump the
+          # version in pubspec.yaml instead.
+          published="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq ".[] | select(.tag_name == \"$tag\" and .draft == false) | .html_url")"
+          if [[ -n "$published" ]]; then
+            echo "::error::$tag is already published ($published). Bump the version in pubspec.yaml for a new release."
+            exit 1
+          fi
+
+          # An existing tag must already point at this commit; otherwise the
+          # draft would publish builds of one commit under another's tag.
+          tag_commit="$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}" | awk 'END { print $1 }')"
+          if [[ -n "$tag_commit" && "$tag_commit" != "$GITHUB_SHA" ]]; then
+            echo "::error::Tag $tag already exists at $tag_commit, not $GITHUB_SHA. Bump the version in pubspec.yaml or delete the stale tag."
+            exit 1
+          fi
+
+          # Reruns stay clean: drop earlier drafts for this version.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq ".[] | select(.tag_name == \"$tag\" and .draft == true) | .id" |
+            while IFS= read -r release_id; do
+              [[ -n "$release_id" ]] || continue
+              echo "Deleting earlier draft release $release_id for $tag"
+              gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$release_id"
+            done
+
+          gh release create "$tag" \
+            --repo "$GITHUB_REPOSITORY" \
+            --draft \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "CaptionCraft $tag" \
+            --notes-file "$CAPTIONCRAFT_NOTES" \
+            "$CAPTIONCRAFT_DIST"/*
+
+          {
+            echo "### Draft pre-release CaptionCraft $tag"
+            echo
+            echo "Commit \`$GITHUB_SHA\`. Assets:"
+            echo
+            sed 's/^/    /' "$CAPTIONCRAFT_DIST/SHA256SUMS"
+          } >> "$GITHUB_STEP_SUMMARY"
