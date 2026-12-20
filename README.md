@@ -1,6 +1,6 @@
 # CaptionCraft
 
-A local-first video editor for Android, iOS, Windows and Linux. Cut a
+A local-first video editor for Android, iOS, macOS, Windows and Linux. Cut a
 multi-track timeline, create word-timed captions, narrate, score and export.
 Connect your own AI and media services only when you need them.
 
@@ -19,11 +19,35 @@ Build success does not establish store approval.
 | Android 7.0+ | Signed APKs: arm64-v8a, armeabi-v7a, x86_64 | ARM64 suits most current phones. The AAB is for Play Console, not direct installation. |
 | Windows x64 | Portable ZIP | Extract completely; run caption_craft.exe beside its DLLs and data folder. Local projects/keys only; no cloud login. |
 | Linux x64 | Portable tar.gz | Needs GTK 3, libsecret, json-glib and **libmpv** from your distribution; file dialogs use the XDG desktop portal. Local projects/keys only. |
+| macOS 11+ (Apple silicon and Intel) | **Unsigned** universal ZIP | Not notarized: see [Opening the macOS app](#opening-the-macos-app). Local projects/keys only; projects live in Documents/CaptionCraft. |
 | iOS 15+ | **Unsigned** IPA | Requires Apple signing/provisioning. Not directly installable or an App Store/TestFlight release. |
 
 Desktop builds are unsigned portable applications, not installers. Back up
 important projects/media before upgrading; do not uninstall merely to bypass an
 Android signing-certificate mismatch.
+
+### Opening the macOS app
+
+The macOS build is ad-hoc signed, not signed with an Apple Developer ID or
+notarized, so Gatekeeper blocks the first launch of a downloaded copy.
+
+1. Unzip `CaptionCraft-vX.Y.Z-macOS-universal.zip` and move **CaptionCraft.app**
+   to Applications.
+2. Open it once. When macOS says it cannot verify the app:
+   - macOS 14 and earlier: Control-click (right-click) the app, choose **Open**,
+     then **Open** again.
+   - macOS 15 and later: open **System Settings → Privacy & Security**, scroll to
+     the CaptionCraft message and choose **Open Anyway**.
+3. Or clear the download quarantine in Terminal, then open it normally:
+
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/CaptionCraft.app
+   ```
+
+macOS asks once for access to Documents (where projects live) and to the
+microphone the first time you record a voiceover. API keys go to your login
+keychain; after an update macOS may ask whether CaptionCraft can use them,
+choose **Always Allow**.
 
 ## Features
 
@@ -38,11 +62,12 @@ Android signing-certificate mismatch.
   and sound effects, with audio meters.
 - Export presets (Social, Best quality, Small file, GIF) in H.264, HEVC or animated GIF.
 - Undo/redo, autosave, account-scoped local projects and supported cloud sync.
-- Desktop keyboard controls and save-before-close handling on Windows and Linux.
+- Desktop keyboard controls on macOS, Windows and Linux (⌘ replaces Ctrl on macOS), and
+  save-before-close handling on Windows and Linux.
 
 ## Get started
 
-1. Open CaptionCraft. Sign in on Android/iOS; Windows and Linux open in local desktop mode.
+1. Open CaptionCraft. Sign in on Android/iOS; macOS, Windows and Linux open in local desktop mode.
 2. Choose **Set up services** or **Skip for now**.
 3. Import local media, edit your timeline, add captions, and export.
 
@@ -62,7 +87,7 @@ There is no .env file, embedded developer key, or transcription proxy to configu
 
 Keys are encrypted before cloud backup and remembered in device secure storage.
 **Keep your recovery code:** another device may need it once to unlock the backup.
-Windows and Linux keys stay on that computer only. See [setup, privacy and recovery](docs/connected-services.md).
+macOS, Windows and Linux keys stay on that computer only. See [setup, privacy and recovery](docs/connected-services.md).
 
 ## Desktop shortcuts
 
@@ -102,8 +127,8 @@ claim feature parity with professional desktop editors.
 ## Build from source
 
 Use **Flutter 3.41.2**, the committed lockfile, and your platform's native toolchain:
-Android SDK/JDK, macOS/Xcode for iOS, Visual Studio C++ desktop tools for Windows,
-or on Linux `clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev
+Android SDK/JDK, macOS with Xcode and CocoaPods for iOS and macOS, Visual Studio
+C++ desktop tools for Windows, or on Linux `clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev
 libjson-glib-dev libmpv-dev`.
 
 ```sh
@@ -121,7 +146,23 @@ flutter build windows --release
 flutter build linux --release
 # On macOS:
 flutter build ios --release --no-codesign
+flutter build macos --release   # universal CaptionCraft.app, ad-hoc signed
 ```
+
+The macOS app lands in `build/macos/Build/Products/Release/CaptionCraft.app`.
+Zip it with `ditto -c -k --keepParent` (plain `zip` breaks the bundle's
+signature). The build needs network access the first time: the FFmpegKit and
+embedded-Python plugins download their macOS frameworks during `pod install`.
+
+### Release builds
+
+Every platform is built by GitHub Actions. Push a `release/**` branch, or run
+the [Release workflow](.github/workflows/release.yml) by hand, to validate the
+commit, build Android, iOS, Windows, Linux and macOS from it, and create one
+draft pre-release **CaptionCraft vX.Y.Z** (version from `pubspec.yaml`, notes
+from `docs/releases/vX.Y.Z.md`, plus `SHA256SUMS`). The `vX.Y.Z` tag is created
+on that commit when the draft is published. Rerunning replaces the draft;
+platforms whose build failed are listed at the top of the notes.
 
 Android release signing requires your own `android/key.properties` and keystore;
 missing signing configuration fails rather than using a debug key.
