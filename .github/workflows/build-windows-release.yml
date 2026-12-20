@@ -49,12 +49,18 @@ jobs:
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
+      # flutter-action's bash setup script stopped with exit code 127 on the
+      # windows-2025 image (Dec 2026), so Windows installs the pinned SDK
+      # straight from its git tag.
       - name: Install pinned Flutter
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-        with:
-          flutter-version: "3.41.2"
-          channel: stable
-          cache: true
+        shell: pwsh
+        run: |
+          $flutterRoot = Join-Path $env:RUNNER_TEMP "flutter"
+          git clone --depth 1 --branch 3.41.2 https://github.com/flutter/flutter.git $flutterRoot
+          if ($LASTEXITCODE -ne 0) { throw "Could not clone Flutter 3.41.2." }
+          Join-Path $flutterRoot "bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & (Join-Path $flutterRoot "bin/flutter.bat") --version
+          if ($LASTEXITCODE -ne 0) { throw "Flutter 3.41.2 did not start." }
 
       - name: Install pinned NuGet CLI
         uses: NuGet/setup-nuget@d105a947828025cd7a980103c35ba2bfae586d0f # v2
