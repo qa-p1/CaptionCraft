@@ -306,7 +306,11 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
     // Platform video players do not decode GIF; the success screen shows the
     // animation with Image.file instead.
     if (widget.settings.isGif || widget.settings.isStillFrame) {
-      return File(videoPath).exists();
+      final exists = await File(videoPath).exists();
+      // The success screen shows the image only when this flag is set; the
+      // caller's setState follows straight after.
+      _previewReady = exists;
+      return exists;
     }
     VideoPlayerController? createdController;
     try {
