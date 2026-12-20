@@ -252,6 +252,27 @@ final class TimelineRangeRemoval {
         );
         continue;
       }
+      // A word leaves the text only when the cut removed it or it belongs to
+      // another piece of a split cue. Zero-length timings and timings past a
+      // hand-trimmed cue's edge are not cut words, so they keep their text.
+      final pieces = piecesBySource[original.id] ?? const <TimelineClip>[];
+      bool ownedByThisPiece(Duration start, Duration end) {
+        if (pieces.length <= 1) return true;
+        String? owner;
+        int? bestScore;
+        for (final piece in pieces) {
+          // Overlap with the piece; negative is the distance to it.
+          final int score =
+              math.min(end.inMicroseconds, piece.endTime.inMicroseconds) -
+              math.max(start.inMicroseconds, piece.startTime.inMicroseconds);
+          if (bestScore == null || score > bestScore) {
+            bestScore = score;
+            owner = piece.id;
+          }
+        }
+        return owner == cue.id;
+      }
+
       final keptIndexes = <int>[];
       final words = <WordTiming>[];
       for (var index = 0; index < originalWords.length; index++) {
@@ -259,6 +280,8 @@ final class TimelineRangeRemoval {
         if (_fullyInside(word.startTime, word.endTime, ranges)) continue;
         final start = map(word.startTime);
         final end = map(word.endTime);
+        if (!ownedByThisPiece(start, end)) continue;
+        keptIndexes.add(index);
         final mapped = WordTiming(
           word: word.word,
           startTime: start < cue.startTime ? cue.startTime : start,
@@ -267,7 +290,6 @@ final class TimelineRangeRemoval {
         if (mapped.endTime > mapped.startTime &&
             mapped.startTime < cue.endTime &&
             mapped.endTime > cue.startTime) {
-          keptIndexes.add(index);
           words.add(mapped);
         }
       }
