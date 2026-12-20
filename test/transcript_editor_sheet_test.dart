@@ -116,6 +116,34 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final (size, keyboard, scale) in const [
+    (Size(320, 568), 260.0, 1.0),
+    (Size(390, 844), 336.0, 1.3),
+  ]) {
+    testWidgets('stays usable with the keyboard up on $size at $scale', (
+      tester,
+    ) async {
+      await open(tester);
+      tester.view.physicalSize = size;
+      tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.view.resetViewInsets);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const ValueKey('transcript_word_1')));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('transcript_apply')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('transcript_apply')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('select fillers picks um and uh', (tester) async {
     await open(tester);
     await tester.tap(find.byKey(const ValueKey('transcript_select_fillers')));
