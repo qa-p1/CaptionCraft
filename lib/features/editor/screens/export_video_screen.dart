@@ -60,6 +60,12 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
 
   bool get _supportsGallery => Platform.isAndroid || Platform.isIOS;
 
+  /// Phone galleries hold pictures and videos, never audio files.
+  bool get _copiesToGallery =>
+      widget.settings.saveToGallery &&
+      _supportsGallery &&
+      !widget.settings.isAudioOnly;
+
   @override
   void initState() {
     super.initState();
@@ -162,14 +168,14 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
         _outputPath = outputPath;
         _exportResult = exportResult;
         _progress = 0.97;
-        _statusText = widget.settings.saveToGallery
+        _statusText = _copiesToGallery
             ? 'Saving to gallery...'
             : 'Preparing preview...';
       });
 
       var savedToGallery = false;
       String? galleryWarning;
-      if (widget.settings.saveToGallery && _supportsGallery) {
+      if (_copiesToGallery) {
         try {
           _checkExportCancelled();
           await _putInGallery(outputPath);
@@ -184,22 +190,28 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
       }
 
       String? projectSaveWarning;
-      try {
-        _checkExportCancelled();
-        await ProjectLocalStorage.recordExport(
-          renderedProject: widget.project,
-          outputPath: outputPath,
-        );
-      } catch (_) {
-        projectSaveWarning =
-            'The video is safe, but its export path could not be added to '
-            'project history.';
+      // The project's "last export" stays its last video master; side
+      // deliverables such as an audio mix do not replace it.
+      if (widget.settings.isVideo) {
+        try {
+          _checkExportCancelled();
+          await ProjectLocalStorage.recordExport(
+            renderedProject: widget.project,
+            outputPath: outputPath,
+          );
+        } catch (_) {
+          projectSaveWarning =
+              'The video is safe, but its export path could not be added to '
+              'project history.';
+        }
       }
 
       _checkExportCancelled();
-      final previewReady = await _initializePreview(outputPath);
+      final previewReady = widget.settings.isAudioOnly
+          ? false
+          : await _initializePreview(outputPath);
       _checkExportCancelled();
-      final previewWarning = previewReady
+      final previewWarning = previewReady || widget.settings.isAudioOnly
           ? null
           : 'Video exported, but preview is unavailable on this device.';
 
@@ -700,6 +712,8 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
                         )
                       : canPreview
                       ? _buildVideoPreview(controller)
+                      : widget.settings.isAudioOnly
+                      ? _buildAudioReady()
                       : _buildPreviewUnavailable(),
                 ),
                 if (canPreview) ...[
@@ -949,6 +963,52 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
     );
   }
 
+  Widget _buildAudioReady() {
+    return Center(
+      key: const ValueKey('export_audio_ready'),
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                color: kSurfaceElevated,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: const Icon(
+                Icons.graphic_eq_rounded,
+                color: kSuccess,
+                size: 31,
+              ),
+            ),
+            const SizedBox(height: 15),
+            Text(
+              '${widget.settings.formatLabel} mix is ready',
+              style: const TextStyle(
+                color: kTextPrimary,
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Open it from your files to listen.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: kTextSecondary,
+                fontSize: 11.5,
+                height: 1.4,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildPreviewUnavailable() {
     return Center(
       child: Padding(
@@ -1040,10 +1100,11 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                _DetailBadge(
-                  icon: Icons.aspect_ratio_rounded,
-                  label: '${result.width} × ${result.height}',
-                ),
+                if (!widget.settings.isAudioOnly)
+                  _DetailBadge(
+                    icon: Icons.aspect_ratio_rounded,
+                    label: '${result.width} × ${result.height}',
+                  ),
                 _DetailBadge(
                   icon: Icons.storage_rounded,
                   label:
@@ -1055,9 +1116,11 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
                       : Icons.volume_off_outlined,
                   label: result.hasAudio ? 'Audio mixed' : 'Silent',
                 ),
-                const _DetailBadge(
-                  icon: Icons.movie_filter_outlined,
-                  label: 'MP4 / H.264',
+                _DetailBadge(
+                  icon: widget.settings.isAudioOnly
+                      ? Icons.audio_file_outlined
+                      : Icons.movie_filter_outlined,
+                  label: widget.settings.formatLabel,
                 ),
               ],
             ),
@@ -1085,7 +1148,7 @@ class _ExportVideoScreenState extends State<ExportVideoScreen> {
               : const Icon(Icons.folder_open_rounded, size: 18),
           label: Text(
             Platform.isAndroid || Platform.isIOS
-                ? 'Open video'
+                ? (widget.settings.isVideo ? 'Open video' : 'Open file')
                 : 'Show in files',
           ),
         );

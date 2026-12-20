@@ -13,7 +13,14 @@ class ExportOutputTransaction {
   bool _committed = false;
   bool _hasBackup = false;
 
-  static const Set<String> supportedExtensions = {'.mp4', '.gif'};
+  static const Set<String> supportedExtensions = {
+    '.mp4',
+    '.gif',
+    '.m4a',
+    '.mp3',
+    '.wav',
+    '.flac',
+  };
 
   String get _extension => p.extension(destination.path).toLowerCase();
   String get renderPath => p.join(directory.path, 'render$_extension');
@@ -27,7 +34,9 @@ class ExportOutputTransaction {
     if (!supportedExtensions.contains(
       p.extension(destination.path).toLowerCase(),
     )) {
-      throw ArgumentError('Choose an MP4 or GIF export destination.');
+      throw ArgumentError(
+        'Choose an MP4, GIF, M4A, MP3, WAV or FLAC export destination.',
+      );
     }
     await destination.parent.create(recursive: true);
     final parent = await destination.parent.resolveSymbolicLinks();

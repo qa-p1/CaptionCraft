@@ -17,6 +17,7 @@ import '../../features/editor/models/subtitle_entry.dart';
 import '../../features/editor/models/subtitle_style_model.dart';
 import '../../features/editor/models/timeline_models.dart';
 import '../../shared/models/project_model.dart';
+import 'audio_export_encoders.dart';
 import 'caption_font_service.dart';
 import 'ffmpeg_service.dart';
 import 'ffmpeg_filter_escape.dart';
@@ -133,9 +134,10 @@ class TimelineExportService {
     void Function(double progress)? onProgress,
     void Function(String stage)? onStage,
   }) async {
-    _validateRenderableColorPipeline(timeline);
+    final audioOnly = settings.isAudioOnly;
+    if (!audioOnly) _validateRenderableColorPipeline(timeline);
     final visualClips = _visibleVisualClips(timeline);
-    if (visualClips.isEmpty) {
+    if (visualClips.isEmpty && !audioOnly) {
       throw Exception('The timeline has no visible image or video clips.');
     }
 
@@ -209,8 +211,11 @@ class TimelineExportService {
         );
       }
 
-      final firstSourcePath = await resolveSourcePath(visualClips.first.$2);
-      final firstMediaInfo = await probeMedia(firstSourcePath);
+      // An audio master has no picture, so it never probes a visual source
+      // only to size a canvas it will not render.
+      final firstMediaInfo = audioOnly
+          ? const <String, dynamic>{}
+          : await probeMedia(await resolveSourcePath(visualClips.first.$2));
       final canvasSize = resolveCanvasSize(
         timeline.canvasSettings,
         settings,
@@ -278,6 +283,12 @@ class TimelineExportService {
               track.section != TimelineTrackSection.audio) {
             continue;
           }
+          if (audioOnly &&
+              (clip.type == TimelineTrackType.image ||
+                  clip.type == TimelineTrackType.gif ||
+                  clip.type == TimelineTrackType.sticker)) {
+            continue;
+          }
 
           final sourcePath = await resolveSourcePath(clip);
           final asset = timeline.assetForClip(clip);
@@ -314,18 +325,26 @@ class TimelineExportService {
         }
       }
 
-      if (!renderInputs.any((input) => input.isVisual)) {
+      if (!audioOnly && !renderInputs.any((input) => input.isVisual)) {
         throw Exception('No readable visual clips were found.');
+      }
+      if (audioOnly && !_hasAudibleInput(timeline, renderInputs, settings)) {
+        throw Exception(
+          'There is no audible sound on the timeline to export. Unmute a '
+          'track or add audio first.',
+        );
       }
 
       onProgress?.call(0.08);
-      assPath = await buildAssTrack(
-        timeline: timeline,
-        subtitleEntries: subtitleEntries,
-        globalSubtitleStyle: globalSubtitleStyle,
-        settings: settings,
-        canvasSize: canvasSize,
-      );
+      assPath = audioOnly
+          ? null
+          : await buildAssTrack(
+              timeline: timeline,
+              subtitleEntries: subtitleEntries,
+              globalSubtitleStyle: globalSubtitleStyle,
+              settings: settings,
+              canvasSize: canvasSize,
+            );
       if (assPath != null) {
         await SubtitleExportService.preflightAssFile(assPath);
         final fontBundle = await CaptionFontService.prepareForExport();
@@ -345,16 +364,25 @@ class TimelineExportService {
       exportJob.checkCancelled();
       final outputFile = File(outputTransaction.renderPath);
 
-      onStage?.call('Rendering timeline');
-      await _execute(
-        args,
-        job: exportJob,
-        expectedDuration: range.duration,
-        captionsExpected: assPath != null,
-        onProgress: (value) {
-          onProgress?.call(0.1 + value * 0.84);
-        },
-      );
+      onStage?.call(audioOnly ? 'Mixing audio' : 'Rendering timeline');
+      try {
+        await _execute(
+          args,
+          job: exportJob,
+          expectedDuration: range.duration,
+          captionsExpected: assPath != null,
+          onProgress: (value) {
+            onProgress?.call(0.1 + value * 0.84);
+          },
+        );
+      } on Exception catch (error) {
+        final explained = AudioExportEncoders.describeFailure(
+          settings.format,
+          error.toString(),
+        );
+        if (explained != null) throw Exception(explained);
+        rethrow;
+      }
 
       onStage?.call('Verifying export');
       onProgress?.call(0.96);
@@ -369,7 +397,10 @@ class TimelineExportService {
       final outputWidth = (outputInfo['width'] as int?) ?? 0;
       final outputHeight = (outputInfo['height'] as int?) ?? 0;
       final outputDurationMs = (outputInfo['durationMs'] as int?) ?? 0;
-      if (outputWidth <= 0 || outputHeight <= 0 || outputDurationMs <= 0) {
+      final hasExpectedStreams = audioOnly
+          ? outputInfo['hasAudio'] == true
+          : outputWidth > 0 && outputHeight > 0;
+      if (!hasExpectedStreams || outputDurationMs <= 0) {
         throw Exception('The exported file failed media validation.');
       }
       final allowedDurationDifference = math.max(
@@ -474,6 +505,15 @@ class TimelineExportService {
     bool previewMode = false,
     required String outputPath,
   }) {
+    if (settings.isAudioOnly) {
+      return _buildAudioOnlyArguments(
+        timeline: timeline,
+        inputs: inputs,
+        settings: settings,
+        timelineDuration: timelineDuration,
+        outputPath: outputPath,
+      );
+    }
     _validateRenderableColorPipeline(timeline);
     final args = <String>['-hide_banner', '-y'];
     for (final input in inputs) {
@@ -609,6 +649,76 @@ class TimelineExportService {
       '+faststart',
       '-max_muxing_queue_size',
       '4096',
+      outputPath,
+    ]);
+    return args;
+  }
+
+  /// Renders the same mix bus as a video export (clip timing, automation,
+  /// fades, pan, ducking, buses, master effects and limiter) into an audio-only
+  /// master. Inputs without audio are left out so no picture is decoded.
+  static List<String> _buildAudioOnlyArguments({
+    required EditorTimeline timeline,
+    required List<TimelineRenderInput> inputs,
+    required ExportSettings settings,
+    required Duration timelineDuration,
+    required String outputPath,
+  }) {
+    final audible = <TimelineRenderInput>[
+      for (final (index, input)
+          in inputs.where((input) => input.hasAudio).indexed)
+        input.withIndex(index),
+    ];
+    final args = <String>['-hide_banner', '-y'];
+    for (final input in audible) {
+      args.addAll(_inputArguments(input));
+    }
+    final filters = <String>[];
+    final hasAudio =
+        audible.isNotEmpty &&
+        _appendAudioMixFilters(
+          filters: filters,
+          timeline: timeline,
+          inputs: audible,
+          timelineDuration: timelineDuration,
+          includeAudio: true,
+        );
+    if (!hasAudio) {
+      throw StateError(
+        'There is no audible sound on the timeline to export. Unmute a '
+        'track or add audio first.',
+      );
+    }
+    final range = settings.range == ExportRange.workArea
+        ? resolveExportRange(timeline, settings)
+        : null;
+    final bitrate = settings.audioBitrate;
+    args.addAll([
+      '-filter_complex',
+      filters.join(';'),
+      '-map',
+      '[aout]',
+      '-vn',
+      '-c:a',
+      switch (settings.format) {
+        ExportFormat.audioMp3 => 'libmp3lame',
+        ExportFormat.audioWav => 'pcm_s16le',
+        ExportFormat.audioFlac => 'flac',
+        _ => 'aac',
+      },
+      if (bitrate != null) ...['-b:a', bitrate],
+      '-ar',
+      '48000',
+      '-ac',
+      '2',
+      if (range != null) ...['-ss', _seconds(range.start)],
+      '-t',
+      _seconds(range?.duration ?? timelineDuration),
+      if (settings.format == ExportFormat.audioAac) ...[
+        '-movflags',
+        '+faststart',
+      ],
+      if (settings.format == ExportFormat.audioMp3) ...['-id3v2_version', '3'],
       outputPath,
     ]);
     return args;
@@ -4843,6 +4953,27 @@ class TimelineRenderInput {
     this.audioChannels,
     this.audioChannelsByStream,
   });
+
+  /// The same input at another position in an FFmpeg argument list.
+  TimelineRenderInput withIndex(int index) => TimelineRenderInput(
+    index: index,
+    trackIndex: trackIndex,
+    track: track,
+    clip: clip,
+    asset: asset,
+    sourcePath: sourcePath,
+    hasAudio: hasAudio,
+    frameRate: frameRate,
+    colorPrimaries: colorPrimaries,
+    colorTransfer: colorTransfer,
+    colorSpace: colorSpace,
+    colorRange: colorRange,
+    pixelFormat: pixelFormat,
+    bitDepth: bitDepth,
+    audioStreamCount: audioStreamCount,
+    audioChannels: audioChannels,
+    audioChannelsByStream: audioChannelsByStream,
+  );
 
   bool get isVisual {
     return clip.type == TimelineTrackType.video ||

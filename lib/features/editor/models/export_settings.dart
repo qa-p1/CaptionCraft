@@ -18,6 +18,18 @@ enum ExportFormat {
 
   /// Animated GIF without audio, for chats, docs and READMEs.
   gif,
+
+  /// The full timeline mix as AAC in an M4A container.
+  audioAac,
+
+  /// The full timeline mix as MP3 (needs the LAME encoder at runtime).
+  audioMp3,
+
+  /// The full timeline mix as uncompressed 16-bit WAV.
+  audioWav,
+
+  /// The full timeline mix as lossless FLAC.
+  audioFlac,
 }
 
 /// One-tap starting points. Picking one sets the individual options, which
@@ -52,12 +64,47 @@ class ExportSettings {
   static const int gifDefaultFps = 15;
   static const int gifMaximumFps = 30;
 
+  /// Audio-only deliverables, in the order the export dialog offers them.
+  static const List<ExportFormat> audioFormats = [
+    ExportFormat.audioAac,
+    ExportFormat.audioMp3,
+    ExportFormat.audioWav,
+    ExportFormat.audioFlac,
+  ];
+
   bool get isGif => format == ExportFormat.gif;
 
-  String get fileExtension => isGif ? 'gif' : 'mp4';
+  /// Renders only the mixed timeline audio; no picture is encoded.
+  bool get isAudioOnly => audioFormats.contains(format);
 
-  /// Whether the file will carry an audio stream. GIF has no audio.
-  bool get includesAudio => includeAudio && !isGif;
+  /// Moving-picture deliverables: MP4 and GIF.
+  bool get isVideo => !isAudioOnly;
+
+  String get fileExtension => switch (format) {
+    ExportFormat.mp4H264 || ExportFormat.mp4Hevc => 'mp4',
+    ExportFormat.gif => 'gif',
+    ExportFormat.audioAac => 'm4a',
+    ExportFormat.audioMp3 => 'mp3',
+    ExportFormat.audioWav => 'wav',
+    ExportFormat.audioFlac => 'flac',
+  };
+
+  /// Whether the file will carry an audio stream. GIF has no audio; an audio
+  /// master always does.
+  bool get includesAudio => isAudioOnly || (includeAudio && !isGif);
+
+  /// Bitrate for lossy audio masters; null for lossless formats.
+  String? get audioBitrate {
+    if (format != ExportFormat.audioAac && format != ExportFormat.audioMp3) {
+      return null;
+    }
+    return switch (quality) {
+      ExportQuality.compact => '128k',
+      ExportQuality.balanced => '192k',
+      ExportQuality.high => '256k',
+      ExportQuality.maximum => '320k',
+    };
+  }
 
   ExportSettings applyPreset(ExportPreset preset) => switch (preset) {
     ExportPreset.social => copyWith(
@@ -105,6 +152,10 @@ class ExportSettings {
     ExportFormat.mp4H264 => 'MP4 · H.264',
     ExportFormat.mp4Hevc => 'MP4 · HEVC',
     ExportFormat.gif => 'GIF',
+    ExportFormat.audioAac => 'Audio · AAC',
+    ExportFormat.audioMp3 => 'Audio · MP3',
+    ExportFormat.audioWav => 'Audio · WAV',
+    ExportFormat.audioFlac => 'Audio · FLAC',
   };
 
   int? get targetHeight {

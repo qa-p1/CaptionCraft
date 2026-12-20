@@ -531,7 +531,11 @@ extension _EditorProjectCommands on _EditorScreenState {
             .replaceAll(RegExp(r'[^\w\- ]+'), '')
             .trim();
         destinationPath = await FilePicker.platform.saveFile(
-          dialogTitle: settings.isGif ? 'Export GIF' : 'Export video',
+          dialogTitle: settings.isAudioOnly
+              ? 'Export audio'
+              : settings.isGif
+              ? 'Export GIF'
+              : 'Export video',
           fileName:
               '${safeName.isEmpty ? 'CaptionCraft' : safeName}.$extension',
           type: FileType.custom,

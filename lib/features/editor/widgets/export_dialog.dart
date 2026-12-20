@@ -3,17 +3,25 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/audio_export_encoders.dart';
 import '../models/export_settings.dart';
+
+/// What the export produces.
+enum ExportOutputKind { video, audio }
 
 /// Professional delivery settings for the final timeline render.
 class ExportDialog extends StatefulWidget {
   final ValueChanged<ExportSettings> onExport;
   final bool hasWorkArea;
 
+  /// Decides which audio-only formats this device can encode.
+  final AudioExportEncoders? audioEncoders;
+
   const ExportDialog({
     super.key,
     required this.onExport,
     this.hasWorkArea = false,
+    this.audioEncoders,
   });
 
   @override
@@ -22,8 +30,11 @@ class ExportDialog extends StatefulWidget {
 
 class _ExportDialogState extends State<ExportDialog> {
   late ExportSettings _settings;
+  late ExportSettings _videoSettings;
   bool _isExporting = false;
   bool _customizing = false;
+  ExportOutputKind _kind = ExportOutputKind.video;
+  List<ExportFormat>? _audioFormats;
 
   bool get _supportsGallery => Platform.isAndroid || Platform.isIOS;
 
@@ -31,9 +42,52 @@ class _ExportDialogState extends State<ExportDialog> {
   void initState() {
     super.initState();
     _settings = ExportSettings(saveToGallery: _supportsGallery);
+    _videoSettings = _settings;
+    (widget.audioEncoders ?? AudioExportEncoders.instance)
+        .availableFormats()
+        .then(
+          (formats) {
+            if (!mounted) return;
+            setState(() {
+              _audioFormats = formats;
+              if (_kind == ExportOutputKind.audio &&
+                  formats.isNotEmpty &&
+                  !formats.contains(_settings.format)) {
+                _settings = _settings.copyWith(format: formats.first);
+              }
+            });
+          },
+          onError: (Object _) {
+            if (mounted) setState(() => _audioFormats = const []);
+          },
+        );
   }
 
   void _update(ExportSettings next) => setState(() => _settings = next);
+
+  void _selectKind(ExportOutputKind kind) {
+    if (kind == _kind) return;
+    setState(() {
+      if (_kind == ExportOutputKind.video) _videoSettings = _settings;
+      _kind = kind;
+      switch (kind) {
+        case ExportOutputKind.video:
+          _settings = _videoSettings.copyWith(range: _settings.range);
+        case ExportOutputKind.audio:
+          final formats = _audioFormats ?? const [];
+          _settings = _settings.copyWith(
+            format: formats.isEmpty ? ExportFormat.audioAac : formats.first,
+            quality: ExportQuality.high,
+          );
+      }
+    });
+  }
+
+  bool get _canExport => switch (_kind) {
+    ExportOutputKind.video => true,
+    ExportOutputKind.audio =>
+      _audioFormats?.contains(_settings.format) ?? false,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -70,37 +124,14 @@ class _ExportDialogState extends State<ExportDialog> {
                       ),
                       const SizedBox(height: 18),
                     ],
-                    _sectionLabel('EXPORT FOR'),
-                    const SizedBox(height: 10),
-                    _buildPresetGrid(),
-                    const SizedBox(height: 14),
-                    _buildToggleRow(
-                      key: const ValueKey('export_captions_toggle'),
-                      icon: Icons.closed_caption_rounded,
-                      label: 'Burn in captions',
-                      value: _settings.burnSubtitles,
-                      onChanged: (value) =>
-                          _update(_settings.copyWith(burnSubtitles: value)),
-                    ),
-                    if (_supportsGallery)
-                      _buildToggleRow(
-                        key: const ValueKey('export_gallery_toggle'),
-                        icon: Icons.photo_library_outlined,
-                        label: 'Copy to gallery',
-                        value: _settings.saveToGallery,
-                        onChanged: (value) =>
-                            _update(_settings.copyWith(saveToGallery: value)),
-                      ),
-                    const SizedBox(height: 6),
-                    _buildCustomizeHeader(),
-                    AnimatedSize(
-                      duration: const Duration(milliseconds: 180),
-                      curve: Curves.easeOutCubic,
-                      alignment: Alignment.topCenter,
-                      child: _customizing
-                          ? _buildCustomOptions(gif)
-                          : const SizedBox(width: double.infinity),
-                    ),
+                    _sectionLabel('OUTPUT'),
+                    const SizedBox(height: 8),
+                    _buildKindSelector(),
+                    const SizedBox(height: 18),
+                    if (_kind == ExportOutputKind.audio)
+                      _buildAudioOptions()
+                    else
+                      ..._buildVideoOptions(gif),
                   ],
                 ),
               ),
@@ -110,6 +141,169 @@ class _ExportDialogState extends State<ExportDialog> {
         ),
       ),
     );
+  }
+
+  Widget _buildKindSelector() {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final kind in ExportOutputKind.values)
+          ChoiceChip(
+            key: ValueKey('export_kind_${kind.name}'),
+            avatar: Icon(
+              switch (kind) {
+                ExportOutputKind.video => Icons.movie_creation_outlined,
+                ExportOutputKind.audio => Icons.graphic_eq_rounded,
+              },
+              size: 16,
+              color: kind == _kind ? kAccent : kTextSecondary,
+            ),
+            label: Text(switch (kind) {
+              ExportOutputKind.video => 'Video',
+              ExportOutputKind.audio => 'Audio only',
+            }),
+            selected: kind == _kind,
+            showCheckmark: false,
+            side: BorderSide(color: kind == _kind ? kAccent : kBorder),
+            labelStyle: TextStyle(
+              color: kind == _kind ? kTextPrimary : kTextSecondary,
+              fontSize: 13,
+              fontWeight: kind == _kind ? FontWeight.w800 : FontWeight.w600,
+            ),
+            onSelected: _isExporting ? null : (_) => _selectKind(kind),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildAudioOptions() {
+    final formats = _audioFormats;
+    if (formats == null) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 12),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            SizedBox(width: 10),
+            Text(
+              'Checking audio encoders…',
+              style: TextStyle(color: kTextSecondary, fontSize: 12.5),
+            ),
+          ],
+        ),
+      );
+    }
+    if (formats.isEmpty) {
+      return const Text(
+        'No audio encoder is available on this device, so an audio-only '
+        'export cannot be made here.',
+        style: TextStyle(color: kTextSecondary, fontSize: 12.5),
+      );
+    }
+    final lossy =
+        _settings.format == ExportFormat.audioAac ||
+        _settings.format == ExportFormat.audioMp3;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _sectionLabel('AUDIO FORMAT'),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final format in formats)
+              KeyedSubtree(
+                key: ValueKey('export_audio_${format.name}'),
+                child: _choiceWrap<ExportFormat>(
+                  values: [format],
+                  selected: _settings.format,
+                  label: (value) => switch (value) {
+                    ExportFormat.audioAac => 'AAC (.m4a)',
+                    ExportFormat.audioMp3 => 'MP3',
+                    ExportFormat.audioWav => 'WAV',
+                    ExportFormat.audioFlac => 'FLAC',
+                    _ => value.name,
+                  },
+                  onSelected: (value) =>
+                      _update(_settings.copyWith(format: value)),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(switch (_settings.format) {
+          ExportFormat.audioMp3 => 'Plays on every device and player.',
+          ExportFormat.audioWav =>
+            'Uncompressed 16-bit, 48 kHz. Largest file; best for further '
+                'editing.',
+          ExportFormat.audioFlac => 'Lossless and about half the size of WAV.',
+          _ => 'Small and high quality. Plays on phones, Macs and PCs.',
+        }, style: const TextStyle(color: kTextSecondary, fontSize: 12.5)),
+        if (lossy) ...[
+          const SizedBox(height: 16),
+          _sectionLabel('BITRATE'),
+          const SizedBox(height: 8),
+          _choiceWrap<ExportQuality>(
+            values: ExportQuality.values,
+            selected: _settings.quality,
+            label: (value) => switch (value) {
+              ExportQuality.compact => '128 kbps',
+              ExportQuality.balanced => '192 kbps',
+              ExportQuality.high => '256 kbps',
+              ExportQuality.maximum => '320 kbps',
+            },
+            onSelected: (value) => _update(_settings.copyWith(quality: value)),
+          ),
+        ],
+        const SizedBox(height: 10),
+        const Text(
+          'The full mix: every track, fade, volume change, ducking and '
+          'master effect, exactly as in the video export.',
+          style: TextStyle(color: kTextSecondary, fontSize: 12),
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _buildVideoOptions(bool gif) {
+    return [
+      _sectionLabel('EXPORT FOR'),
+      const SizedBox(height: 10),
+      _buildPresetGrid(),
+      const SizedBox(height: 14),
+      _buildToggleRow(
+        key: const ValueKey('export_captions_toggle'),
+        icon: Icons.closed_caption_rounded,
+        label: 'Burn in captions',
+        value: _settings.burnSubtitles,
+        onChanged: (value) => _update(_settings.copyWith(burnSubtitles: value)),
+      ),
+      if (_supportsGallery)
+        _buildToggleRow(
+          key: const ValueKey('export_gallery_toggle'),
+          icon: Icons.photo_library_outlined,
+          label: 'Copy to gallery',
+          value: _settings.saveToGallery,
+          onChanged: (value) =>
+              _update(_settings.copyWith(saveToGallery: value)),
+        ),
+      const SizedBox(height: 6),
+      _buildCustomizeHeader(),
+      AnimatedSize(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+        alignment: Alignment.topCenter,
+        child: _customizing
+            ? _buildCustomOptions(gif)
+            : const SizedBox(width: double.infinity),
+      ),
+    ];
   }
 
   Widget _buildPresetGrid() {
@@ -205,12 +399,17 @@ class _ExportDialogState extends State<ExportDialog> {
           _sectionLabel('FORMAT'),
           const SizedBox(height: 8),
           _choiceWrap<ExportFormat>(
-            values: ExportFormat.values,
+            values: const [
+              ExportFormat.mp4H264,
+              ExportFormat.mp4Hevc,
+              ExportFormat.gif,
+            ],
             selected: _settings.format,
             label: (value) => switch (value) {
               ExportFormat.mp4H264 => 'MP4 (H.264)',
               ExportFormat.mp4Hevc => 'MP4 (HEVC)',
               ExportFormat.gif => 'GIF',
+              _ => _settings.formatLabel,
             },
             onSelected: (value) => _update(_settings.copyWith(format: value)),
           ),
@@ -223,6 +422,7 @@ class _ExportDialogState extends State<ExportDialog> {
                   'extension.',
             ExportFormat.gif =>
               'Silent, looping and capped at 720p. Best for short clips.',
+            _ => '',
           }, style: const TextStyle(color: kTextSecondary, fontSize: 12.5)),
           const SizedBox(height: 16),
           _sectionLabel('RESOLUTION'),
@@ -345,7 +545,7 @@ class _ExportDialogState extends State<ExportDialog> {
             flex: 2,
             child: FilledButton.icon(
               key: const ValueKey('export_start'),
-              onPressed: _isExporting
+              onPressed: _isExporting || !_canExport
                   ? null
                   : () {
                       setState(() => _isExporting = true);
@@ -361,7 +561,9 @@ class _ExportDialogState extends State<ExportDialog> {
                       ),
                     )
                   : Icon(
-                      _settings.isGif
+                      _settings.isAudioOnly
+                          ? Icons.graphic_eq_rounded
+                          : _settings.isGif
                           ? Icons.gif_box_outlined
                           : Icons.movie_creation_outlined,
                       size: 18,
@@ -369,6 +571,8 @@ class _ExportDialogState extends State<ExportDialog> {
               label: Text(
                 _isExporting
                     ? 'Starting…'
+                    : _settings.isAudioOnly
+                    ? 'Export audio'
                     : _settings.isGif
                     ? 'Export GIF'
                     : 'Export video',
