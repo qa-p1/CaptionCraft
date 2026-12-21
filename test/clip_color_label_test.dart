@@ -207,6 +207,21 @@ void main() {
       expect(labelOf(result.timeline, 'clip'), ClipColorLabel.red);
     });
 
+    test('re-applying the same label changes nothing and adds no undo', () {
+      final once = ClipColorLabels.apply(
+        fixture(),
+        clipIds: const {'clip', 'b'},
+        label: ClipColorLabel.teal,
+      );
+      final again = ClipColorLabels.apply(
+        once.timeline,
+        clipIds: const {'clip', 'b'},
+        label: ClipColorLabel.teal,
+      );
+      expect(again.changed, 0);
+      expect(identical(again.timeline, once.timeline), isTrue);
+    });
+
     test('the common label of a selection, or null when mixed', () {
       final timeline = ClipColorLabels.apply(
         fixture(),

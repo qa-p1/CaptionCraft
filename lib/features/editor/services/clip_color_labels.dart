@@ -39,7 +39,7 @@ class ClipColorLabels {
         locked += selected.length;
         tracks.add(track);
       } else {
-        changed += selected.length;
+        changed += selected.where((clip) => clip.colorLabel != label).length;
         tracks.add(
           track.copyWith(
             clips: [
